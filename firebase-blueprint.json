@@ -1,0 +1,176 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private student account record containing PII strictly scoped to the owner.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "campusEmail": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "major": { "type": "string", "maxLength": 80 },
+        "campusYear": { "type": "string", "maxLength": 32 },
+        "phone": { "type": "string", "maxLength": 25 },
+        "dormAddress": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "campusEmail", "major", "campusYear", "phone", "dormAddress", "createdAt", "updatedAt"]
+    },
+    "Listing": {
+      "title": "Listing",
+      "description": "Peer-to-peer student resale listing (no private PII stored).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sellerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sellerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "title": { "type": "string", "minLength": 3, "maxLength": 90 },
+        "description": { "type": "string", "minLength": 10, "maxLength": 1200 },
+        "category": { "type": "string", "enum": ["clothing", "electronics", "stationery", "books", "bicycles", "dorm"] },
+        "condition": { "type": "string", "enum": ["New", "Like New", "Good", "Fair"] },
+        "price": { "type": "number" },
+        "originalPrice": { "type": "number" },
+        "campusLocation": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "imageKey": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["available", "reserved", "sold"] },
+        "negotiable": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "sellerId", "sellerName", "title", "description", "category", "condition", "price", "originalPrice", "campusLocation", "imageKey", "status", "negotiable", "createdAt", "updatedAt"]
+    },
+    "CartItem": {
+      "title": "CartItem",
+      "description": "Item saved inside an authenticated student's shopping cart.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "source": { "type": "string", "enum": ["store", "resale"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 90 },
+        "category": { "type": "string", "enum": ["clothing", "electronics", "stationery", "books", "bicycles", "dorm"] },
+        "price": { "type": "number" },
+        "quantity": { "type": "integer" },
+        "variant": { "type": "string", "maxLength": 40 },
+        "imageKey": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sellerId": { "type": "string", "maxLength": 128 },
+        "sellerName": { "type": "string", "maxLength": 80 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "productId", "source", "title", "category", "price", "quantity", "variant", "imageKey", "sellerId", "sellerName", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Confirmed campus store or resale checkout order with payment verification reference.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyerName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "fulfillmentMethod": { "type": "string", "enum": ["pickup", "delivery"] },
+        "campusAddress": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "phone": { "type": "string", "minLength": 6, "maxLength": 25 },
+        "paymentMethod": { "type": "string", "enum": ["card", "upi", "cod"] },
+        "paymentStatus": { "type": "string", "enum": ["verified_test", "verified_stripe", "pending_pickup"] },
+        "paymentReference": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "promoCode": { "type": "string", "maxLength": 24 },
+        "subtotal": { "type": "number" },
+        "discount": { "type": "number" },
+        "deliveryFee": { "type": "number" },
+        "total": { "type": "number" },
+        "itemCount": { "type": "integer" },
+        "status": { "type": "string", "enum": ["confirmed", "preparing", "ready", "completed", "cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "buyerId", "buyerName", "fulfillmentMethod", "campusAddress", "phone", "paymentMethod", "paymentStatus", "paymentReference", "promoCode", "subtotal", "discount", "deliveryFee", "total", "itemCount", "status", "createdAt", "updatedAt"]
+    },
+    "OrderItem": {
+      "title": "OrderItem",
+      "description": "Immutable line item inside an order subcollection.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "source": { "type": "string", "enum": ["store", "resale"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 90 },
+        "category": { "type": "string", "enum": ["clothing", "electronics", "stationery", "books", "bicycles", "dorm"] },
+        "price": { "type": "number" },
+        "quantity": { "type": "integer" },
+        "variant": { "type": "string", "maxLength": 40 },
+        "imageKey": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": ["id", "productId", "source", "title", "category", "price", "quantity", "variant", "imageKey"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Two-party peer-to-peer student messaging thread tied to a listing.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "listingId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "listingTitle": { "type": "string", "minLength": 1, "maxLength": 90 },
+        "listingPrice": { "type": "number" },
+        "listingImageKey": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "sellerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sellerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "lastMessageText": { "type": "string", "maxLength": 300 },
+        "lastMessageSenderId": { "type": "string", "maxLength": 128 },
+        "lastOfferAmount": { "type": "number" },
+        "unreadFor": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "listingId", "listingTitle", "listingPrice", "listingImageKey", "buyerId", "buyerName", "sellerId", "sellerName", "lastMessageText", "lastMessageSenderId", "lastOfferAmount", "unreadFor", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Message inside a peer-to-peer conversation thread.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "kind": { "type": "string", "enum": ["text", "offer", "meetup"] },
+        "offerAmount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "senderId", "senderName", "text", "kind", "offerAmount", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private student profile and contact PII; owner-only access."
+    },
+    "/users/{userId}/cartItems/{itemId}": {
+      "schema": { "$ref": "#/entities/CartItem" },
+      "description": "Persistent shopping cart line items scoped to the owning student."
+    },
+    "/listings/{listingId}": {
+      "schema": { "$ref": "#/entities/Listing" },
+      "description": "Campus peer-to-peer student resale items."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Checkout orders with server-verified payment reference."
+    },
+    "/orders/{orderId}/items/{itemId}": {
+      "schema": { "$ref": "#/entities/OrderItem" },
+      "description": "Line items attached to a student order."
+    },
+    "/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Two-party buyer-seller messaging thread metadata."
+    },
+    "/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Chronological peer-to-peer messages and price offers."
+    }
+  }
+}

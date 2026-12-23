@@ -1,0 +1,6 @@
+{
+  "name": "QuadMarket",
+  "description": "Campus e-commerce store and peer-to-peer student marketplace for clothing, electronics, stationery, textbooks, and bicycles with cart, verified checkout, and live messaging.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
