@@ -1,5 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Heart, MessageSquare, Search, ShieldCheck, ShoppingBag } from 'lucide-react';
+import {
+  ArrowUpRight,
+  Bell,
+  Bike,
+  BookOpen,
+  Heart,
+  Lamp,
+  Laptop,
+  MessageSquare,
+  PenTool,
+  Search,
+  ShieldCheck,
+  Shirt,
+} from 'lucide-react';
 import {
   onAuthStateChanged,
   signInWithPopup,
@@ -29,7 +42,7 @@ import {
   OperationType,
   parseFirestoreUserMessage,
 } from './lib/firebase';
-import { STORE_CATALOG } from './data/storeCatalog';
+import { readUploadedImagesMap, removeListingImages } from './lib/listingImages';
 import { AmbientBackdrop } from './components/AmbientBackdrop';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Footer } from './components/Footer';
@@ -37,17 +50,26 @@ import { Header } from './components/Header';
 import {
   FlyingCartOverlay,
   RippleButton,
-  TiltStage,
 } from './components/MotionPrimitives';
 import type { FlyingItem } from './components/MotionPrimitives';
 import { ProductCard } from './components/ProductCard';
 import { ProductDetailView } from './components/ProductDetailView';
-import { ProductMedia } from './components/ProductMedia';
 import { QuickViewModal } from './components/QuickViewModal';
 import { CartDrawer } from './components/CartDrawer';
 import { SellListingView } from './components/SellListingView';
 import { MessagesView } from './components/MessagesView';
 import { AccountView } from './components/AccountView';
+import {
+  DEFAULT_DEMO_PROFILE,
+  DEMO_CONVERSATIONS,
+  DEMO_MESSAGES,
+  DEMO_NOTIFICATIONS,
+  DEMO_PURCHASES,
+  DEMO_SALES,
+  DEMO_USER_ID,
+  SAMPLE_STUDENT_LISTINGS,
+} from './data/demoMarketplace';
+import type { DemoOrderWithItems, DemoSaleRecord } from './data/demoMarketplace';
 import {
   BLUEPRINT_LIMITS,
   CATEGORIES,
@@ -59,14 +81,18 @@ import type {
   CartEntry,
   CatalogItem,
   CategoryId,
+  ChatMessageRecord,
   ConversationRecord,
+  ImageKey,
   ListingStatus,
+  NotificationRecord,
+  OrderLineItem,
   StudentListing,
   UserProfile,
 } from './types/marketplace';
 
-const GUEST_CART_KEY = 'quadmarket_guest_cart_v1';
-const SAVED_ITEMS_KEY = 'quadmarket_saved_items_v1';
+const GUEST_CART_KEY = 'quadmarket_guest_cart_v3';
+const SAVED_ITEMS_KEY = 'quadmarket_wishlist_v2';
 
 function readGuestCart(): CartEntry[] {
   try {
@@ -87,7 +113,7 @@ function writeGuestCart(items: CartEntry[]) {
   }
 }
 
-function readSavedIds(): string[] {
+function readLocalWishlist(): string[] {
   try {
     const raw = localStorage.getItem(SAVED_ITEMS_KEY);
     if (!raw) return [];
@@ -97,6 +123,23 @@ function readSavedIds(): string[] {
     return [];
   }
 }
+
+function writeLocalWishlist(ids: string[]) {
+  try {
+    localStorage.setItem(SAVED_ITEMS_KEY, JSON.stringify(ids));
+  } catch {
+    // Ignore storage quota issues
+  }
+}
+
+const CATEGORY_META: Record<CategoryId, { icon: typeof Shirt; note: string }> = {
+  clothing: { icon: Shirt, note: 'Hoodies, jackets & layers' },
+  electronics: { icon: Laptop, note: 'Audio, hubs & study gear' },
+  stationery: { icon: PenTool, note: 'Pens, calculators & tools' },
+  books: { icon: BookOpen, note: 'Textbooks & exam notes' },
+  bicycles: { icon: Bike, note: 'Cycles, locks & rides' },
+  dorm: { icon: Lamp, note: 'Lamps, desks & storage' },
+};
 
 function listingToCatalogItem(lst: StudentListing): CatalogItem {
   return {
@@ -109,11 +152,13 @@ function listingToCatalogItem(lst: StudentListing): CatalogItem {
     price: lst.price,
     originalPrice: lst.originalPrice,
     imageKey: lst.imageKey,
+    imageUrls: lst.imageUrls,
     campusLocation: lst.campusLocation,
     sellerId: lst.sellerId,
     sellerName: lst.sellerName,
     negotiable: lst.negotiable,
     status: lst.status,
+    details: lst.details,
   };
 }
 
@@ -122,19 +167,30 @@ function QuadMarketApp() {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
 
+  // Demo student account state (local preview alongside real Google Auth)
+  const [demoMode, setDemoMode] = useState(false);
+  const [demoProfile, setDemoProfile] = useState<UserProfile>(DEFAULT_DEMO_PROFILE);
+  const [demoListings, setDemoListings] = useState<StudentListing[]>(SAMPLE_STUDENT_LISTINGS);
+  const [demoPurchases, setDemoPurchases] = useState<DemoOrderWithItems[]>(DEMO_PURCHASES);
+  const [demoSales] = useState<DemoSaleRecord[]>(DEMO_SALES);
+  const [demoNotifications, setDemoNotifications] = useState<NotificationRecord[]>(DEMO_NOTIFICATIONS);
+  const [demoConversations, setDemoConversations] = useState<ConversationRecord[]>(DEMO_CONVERSATIONS);
+  const [demoMessagesMap, setDemoMessagesMap] = useState<Record<string, ChatMessageRecord[]>>(DEMO_MESSAGES);
+
   const [view, setView] = useState<AppView>('home');
   const [selectedProduct, setSelectedProduct] = useState<CatalogItem | null>(null);
   const [quickViewItem, setQuickViewItem] = useState<CatalogItem | null>(null);
 
   const [selectedCategory, setSelectedCategory] = useState<CategoryId | 'all'>('all');
-  const [sourceFilter, setSourceFilter] = useState<'all' | 'store' | 'resale'>('all');
-  const [onlySaved, setOnlySaved] = useState(false);
-  const [savedIds, setSavedIds] = useState<string[]>(() => readSavedIds());
+  const [onlyWishlist, setOnlyWishlist] = useState(false);
+  const [hideSold, setHideSold] = useState(false);
+  const [savedIds, setSavedIds] = useState<string[]>(() => readLocalWishlist());
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<'featured' | 'price-asc' | 'price-desc'>('featured');
 
   const [listings, setListings] = useState<StudentListing[]>([]);
   const [listingsLoading, setListingsLoading] = useState(true);
+  const [photoVersion, setPhotoVersion] = useState(0);
 
   const [cartItems, setCartItems] = useState<CartEntry[]>(() => readGuestCart());
   const [cartOpen, setCartOpen] = useState(false);
@@ -147,35 +203,21 @@ function QuadMarketApp() {
   const [buyerConvs, setBuyerConvs] = useState<ConversationRecord[]>([]);
   const [sellerConvs, setSellerConvs] = useState<ConversationRecord[]>([]);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
 
   const [toast, setToast] = useState<string>('');
   const toastTimerRef = useRef<number | null>(null);
   const catalogSectionRef = useRef<HTMLElement | null>(null);
 
+  const activeUid = user ? user.uid : demoMode ? DEMO_USER_ID : null;
+  const activeProfile = user ? profile : demoMode ? demoProfile : null;
+
   const showToast = useCallback((message: string) => {
     setToast(message);
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToast(''), 2600);
+    toastTimerRef.current = window.setTimeout(() => setToast(''), 2800);
   }, []);
 
-  const handleToggleSave = useCallback(
-    (itemId: string) => {
-      setSavedIds((prev) => {
-        const exists = prev.includes(itemId);
-        const next = exists ? prev.filter((id) => id !== itemId) : [...prev, itemId];
-        try {
-          localStorage.setItem(SAVED_ITEMS_KEY, JSON.stringify(next));
-        } catch {
-          // Ignore storage issues
-        }
-        showToast(exists ? 'Removed from saved items.' : 'Saved to your wishlist.');
-        return next;
-      });
-    },
-    [showToast]
-  );
-
-  // Auth readiness gate
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
       setUser(nextUser);
@@ -184,10 +226,15 @@ function QuadMarketApp() {
       if (!nextUser) {
         setProfile(null);
         setCartItems(readGuestCart());
+        setSavedIds(readLocalWishlist());
         setBuyerConvs([]);
         setSellerConvs([]);
+        setNotifications([]);
         return;
       }
+
+      // Real Google sign-in exits demo mode automatically
+      setDemoMode(false);
 
       try {
         const snap = await getDoc(doc(db, 'users', nextUser.uid));
@@ -211,6 +258,18 @@ function QuadMarketApp() {
         }
       } catch (err) {
         handleFirestoreError(err, OperationType.LIST, `users/${nextUser.uid}/cartItems`);
+      }
+
+      try {
+        const wishPath = `users/${nextUser.uid}/wishlist`;
+        const wishSnap = await getDocs(
+          query(collection(db, wishPath), where('userId', '==', nextUser.uid), limit(50))
+        );
+        const ids = wishSnap.docs.map((d) => d.id);
+        setSavedIds(ids);
+        writeLocalWishlist(ids);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, `users/${nextUser.uid}/wishlist`);
       }
     });
 
@@ -244,6 +303,7 @@ function QuadMarketApp() {
     void loadListings();
   }, [loadListings]);
 
+  // Real-time listeners for conversations & seller order notifications
   useEffect(() => {
     if (!authReady || !user) return;
     const uid = user.uid;
@@ -256,6 +316,11 @@ function QuadMarketApp() {
     const qSeller = query(
       collection(db, 'conversations'),
       where('sellerId', '==', uid),
+      limit(30)
+    );
+    const qNotifs = query(
+      collection(db, 'notifications'),
+      where('recipientId', '==', uid),
       limit(30)
     );
 
@@ -279,41 +344,131 @@ function QuadMarketApp() {
       }
     );
 
+    const unsubNotifs = onSnapshot(
+      qNotifs,
+      (snap) => {
+        const rows = snap.docs.map((d) => d.data() as NotificationRecord);
+        rows.sort((a, b) => {
+          const at = (a.createdAt as { seconds?: number } | undefined)?.seconds ?? 0;
+          const bt = (b.createdAt as { seconds?: number } | undefined)?.seconds ?? 0;
+          return bt - at;
+        });
+        setNotifications(rows);
+      },
+      (err) => {
+        handleFirestoreError(err, OperationType.LIST, 'notifications');
+      }
+    );
+
     return () => {
       unsubBuyer();
       unsubSeller();
+      unsubNotifs();
     };
   }, [authReady, user?.uid]);
 
   const conversations = useMemo(() => {
     const map = new Map<string, ConversationRecord>();
     [...buyerConvs, ...sellerConvs].forEach((c) => map.set(c.id, c));
+    const localThreads = demoMode
+      ? demoConversations
+      : demoConversations.filter((c) => user && (c.buyerId === user.uid || c.sellerId === user.uid));
+    localThreads.forEach((c) => map.set(c.id, c));
     return Array.from(map.values()).sort((a, b) => {
       const at = (a.updatedAt as { seconds?: number } | undefined)?.seconds ?? 0;
       const bt = (b.updatedAt as { seconds?: number } | undefined)?.seconds ?? 0;
       return bt - at;
     });
-  }, [buyerConvs, sellerConvs]);
+  }, [buyerConvs, sellerConvs, demoConversations, demoMode, user]);
+
+  const activeNotifications = useMemo(
+    () => (demoMode ? demoNotifications : notifications),
+    [demoMode, demoNotifications, notifications]
+  );
 
   const unreadMessages = useMemo(() => {
-    if (!user) return 0;
-    return conversations.filter((c) => c.unreadFor === user.uid).length;
-  }, [conversations, user]);
+    if (!activeUid) return 0;
+    return conversations.filter((c) => c.unreadFor === activeUid).length;
+  }, [conversations, activeUid]);
+
+  const unreadNotifications = useMemo(
+    () => activeNotifications.filter((n) => !n.read).length,
+    [activeNotifications]
+  );
 
   const handleSignIn = useCallback(async () => {
     try {
       await signInWithPopup(auth, googleProvider);
-      showToast('Signed in to QuadMarket.');
+      setDemoMode(false);
+      showToast('Welcome back.');
     } catch {
-      showToast('Sign-in was canceled or blocked by the browser.');
+      showToast('Sign-in was canceled.');
     }
+  }, [showToast]);
+
+  const handleEnterDemo = useCallback(
+    (name: string, email: string) => {
+      const nextProfile: UserProfile = {
+        ...DEFAULT_DEMO_PROFILE,
+        displayName: name.trim().slice(0, BLUEPRINT_LIMITS.maxDisplayName) || DEFAULT_DEMO_PROFILE.displayName,
+        campusEmail: email.trim().slice(0, 160) || DEFAULT_DEMO_PROFILE.campusEmail,
+      };
+      setDemoProfile(nextProfile);
+      setDemoMode(true);
+      setSavedIds((prev) => {
+        if (prev.length > 0) return prev;
+        const seeded = ['sample-elec-headphones', 'sample-bike-commuter'];
+        writeLocalWishlist(seeded);
+        return seeded;
+      });
+      setView('account');
+      showToast(`Signed into demo account as ${nextProfile.displayName}.`);
+    },
+    [showToast]
+  );
+
+  const handleExitDemo = useCallback(() => {
+    setDemoMode(false);
+    setView('home');
+    showToast('Exited demo account.');
   }, [showToast]);
 
   const handleSignOut = useCallback(async () => {
     await signOut(auth);
+    setDemoMode(false);
     setView('home');
     showToast('Signed out.');
   }, [showToast]);
+
+  const handleToggleSave = useCallback(
+    (itemId: string) => {
+      const exists = savedIds.includes(itemId);
+      const next = exists ? savedIds.filter((id) => id !== itemId) : [...savedIds, itemId];
+      setSavedIds(next);
+      writeLocalWishlist(next);
+      showToast(exists ? 'Removed from wishlist.' : 'Saved to wishlist.');
+
+      if (user) {
+        const safeId = sanitizeIdSegment(itemId);
+        const wishRef = doc(db, 'users', user.uid, 'wishlist', safeId);
+        if (exists) {
+          void deleteDoc(wishRef).catch((err) => {
+            handleFirestoreError(err, OperationType.DELETE, `users/${user.uid}/wishlist/${safeId}`);
+          });
+        } else {
+          void setDoc(wishRef, {
+            id: safeId,
+            userId: user.uid,
+            listingId: safeId,
+            createdAt: serverTimestamp(),
+          }).catch((err) => {
+            handleFirestoreError(err, OperationType.CREATE, `users/${user.uid}/wishlist/${safeId}`);
+          });
+        }
+      }
+    },
+    [savedIds, showToast, user]
+  );
 
   const persistCartItem = useCallback(
     async (entry: CartEntry) => {
@@ -342,7 +497,7 @@ function QuadMarketApp() {
     const id = flySeqRef.current++;
 
     setFlyingItems((prev) => [
-      ...prev.slice(-4),
+      ...prev.slice(-3),
       {
         id,
         imageKey: item.imageKey,
@@ -357,16 +512,17 @@ function QuadMarketApp() {
     window.setTimeout(() => {
       setFlyingItems((prev) => prev.filter((f) => f.id !== id));
       setBagBumpKey((k) => k + 1);
-    }, 520);
+    }, 480);
   }, []);
 
   const handleAddToCart = useCallback(
     (item: CatalogItem, explicitVariant?: string, originEl?: HTMLElement | null) => {
       if (item.status === 'sold') return;
-      const variant = (explicitVariant ?? item.variants?.[0] ?? '').slice(
-        0,
-        BLUEPRINT_LIMITS.maxVariant
-      );
+      if (activeUid && item.sellerId === activeUid) {
+        showToast('That’s your own listing.');
+        return;
+      }
+      const variant = (explicitVariant ?? '').slice(0, BLUEPRINT_LIMITS.maxVariant);
       const entryId = `${sanitizeIdSegment(item.id)}_${sanitizeIdSegment(variant || 'std')}`.slice(
         0,
         120
@@ -378,23 +534,20 @@ function QuadMarketApp() {
         let updated: CartEntry;
 
         if (existing) {
-          const nextQty =
-            item.source === 'resale'
-              ? 1
-              : Math.min(BLUEPRINT_LIMITS.maxQuantity, existing.quantity + 1);
-          updated = { ...existing, quantity: nextQty };
+          updated = { ...existing, quantity: 1 };
           next = prev.map((p) => (p.id === entryId ? updated : p));
         } else {
           updated = {
             id: entryId,
             productId: item.id,
-            source: item.source,
+            source: 'resale',
             title: item.title.slice(0, BLUEPRINT_LIMITS.maxTitle),
             category: item.category,
             price: item.price,
             quantity: 1,
             variant,
             imageKey: item.imageKey,
+            imageUrl: item.imageUrls?.[0],
             sellerId: item.sellerId,
             sellerName: item.sellerName,
           };
@@ -410,9 +563,9 @@ function QuadMarketApp() {
       });
 
       launchFlyAnimation(item, originEl);
-      showToast(`Added ${item.title} to your bag.`);
+      showToast(`Added ${item.title} to bag.`);
     },
-    [launchFlyAnimation, persistCartItem, showToast, user]
+    [launchFlyAnimation, persistCartItem, showToast, user, activeUid]
   );
 
   const handleUpdateQty = useCallback(
@@ -432,10 +585,7 @@ function QuadMarketApp() {
           }
           return filtered;
         }
-        const capped = Math.min(
-          target.source === 'resale' ? 1 : BLUEPRINT_LIMITS.maxQuantity,
-          nextQty
-        );
+        const capped = Math.min(1, nextQty);
         const updated = { ...target, quantity: capped };
         const next = prev.map((p) => (p.id === itemId ? updated : p));
         if (user) {
@@ -483,66 +633,433 @@ function QuadMarketApp() {
     }
   }, [cartItems, user]);
 
-  const handleMessageSeller = useCallback(
-    async (item: CatalogItem) => {
-      if (!user) {
-        await handleSignIn();
-        return;
-      }
-      if (item.source !== 'resale') return;
-      if (item.sellerId === user.uid) {
-        showToast('This is your own listing.');
-        return;
+  const handleSendDemoMessage = useCallback(
+    (
+      convId: string,
+      kind: 'text' | 'offer' | 'meetup' | 'order',
+      text: string,
+      offerAmount: number
+    ) => {
+      if (!activeUid) return;
+      const senderName = activeProfile?.displayName || user?.displayName || 'Aarav Sharma';
+      const msg: ChatMessageRecord = {
+        id: `dmsg_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        senderId: activeUid,
+        senderName,
+        text,
+        kind,
+        offerAmount,
+      };
+      setDemoMessagesMap((prev) => ({
+        ...prev,
+        [convId]: [...(prev[convId] || []), msg],
+      }));
+      setDemoConversations((prev) =>
+        prev.map((c) =>
+          c.id === convId
+            ? {
+                ...c,
+                lastMessageText: text.slice(0, BLUEPRINT_LIMITS.maxLastMessage),
+                lastMessageSenderId: activeUid,
+                lastOfferAmount: offerAmount > 0 ? offerAmount : c.lastOfferAmount,
+                unreadFor: '',
+              }
+            : c
+        )
+      );
+    },
+    [activeUid, activeProfile?.displayName, user?.displayName]
+  );
+
+  const handleMarkDemoRead = useCallback((convId: string) => {
+    setDemoConversations((prev) =>
+      prev.map((c) => (c.id === convId ? { ...c, unreadFor: '' } : c))
+    );
+  }, []);
+
+  const createLocalConversation = useCallback(
+    (
+      target: {
+        listingId: string;
+        title: string;
+        price: number;
+        imageKey: ImageKey;
+        sellerId: string;
+        sellerName: string;
+      },
+      initialOrderMessage?: string
+    ): string | null => {
+      if (!activeUid) return null;
+      const convId = `demo_conv_${sanitizeIdSegment(activeUid)}_${sanitizeIdSegment(target.listingId)}`.slice(0, 120);
+      const buyerName = activeProfile?.displayName || user?.displayName || 'Aarav Sharma';
+
+      setDemoConversations((prev) => {
+        const exists = prev.find((c) => c.id === convId || (c.listingId === target.listingId && c.buyerId === activeUid));
+        if (exists) {
+          return prev.map((c) =>
+            c.id === exists.id && initialOrderMessage
+              ? { ...c, lastMessageText: initialOrderMessage.slice(0, BLUEPRINT_LIMITS.maxLastMessage), lastMessageSenderId: activeUid }
+              : c
+          );
+        }
+        const created: ConversationRecord = {
+          id: convId,
+          listingId: target.listingId,
+          listingTitle: target.title.slice(0, BLUEPRINT_LIMITS.maxTitle),
+          listingPrice: target.price,
+          listingImageKey: target.imageKey,
+          buyerId: activeUid,
+          buyerName,
+          sellerId: target.sellerId,
+          sellerName: target.sellerName.slice(0, BLUEPRINT_LIMITS.maxDisplayName),
+          lastMessageText: initialOrderMessage
+            ? initialOrderMessage.slice(0, BLUEPRINT_LIMITS.maxLastMessage)
+            : '',
+          lastMessageSenderId: initialOrderMessage ? activeUid : '',
+          lastOfferAmount: 0,
+          unreadFor: '',
+        };
+        return [created, ...prev];
+      });
+
+      if (initialOrderMessage) {
+        const msg: ChatMessageRecord = {
+          id: `dmsg_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+          senderId: activeUid,
+          senderName: buyerName,
+          text: initialOrderMessage,
+          kind: 'order',
+          offerAmount: 0,
+        };
+        setDemoMessagesMap((prev) => ({
+          ...prev,
+          [convId]: [...(prev[convId] || []), msg],
+        }));
       }
 
-      const convId = buildConversationId(user.uid, item.sellerId, item.id);
+      return convId;
+    },
+    [activeUid, activeProfile?.displayName, user?.displayName]
+  );
+
+  // Shared helper: creates (if missing) a privacy-safe conversation between buyer & seller
+  const ensureConversation = useCallback(
+    async (
+      target: {
+        listingId: string;
+        title: string;
+        price: number;
+        imageKey: ImageKey;
+        sellerId: string;
+        sellerName: string;
+      },
+      initialOrderMessage?: string
+    ): Promise<string | null> => {
+      if (!activeUid) {
+        setView('account');
+        showToast('Sign in or enter Demo Account to chat with sellers.');
+        return null;
+      }
+      if (target.sellerId === activeUid) {
+        showToast('That’s your own listing.');
+        return null;
+      }
+
+      // Use local demo thread when in Demo Mode OR when messaging a sample listing
+      if (demoMode || target.listingId.startsWith('sample-')) {
+        return createLocalConversation(target, initialOrderMessage);
+      }
+
+      const convId = buildConversationId(user!.uid, target.sellerId, target.listingId);
       const convRef = doc(db, 'conversations', convId);
 
       try {
         const existing = await getDoc(convRef);
-        if (!existing.exists()) {
-          const buyerName = (
-            profile?.displayName ||
-            user.displayName ||
-            user.email?.split('@')[0] ||
-            'Student'
-          ).slice(0, BLUEPRINT_LIMITS.maxDisplayName);
+        const buyerName = (
+          profile?.displayName ||
+          user!.displayName ||
+          user!.email?.split('@')[0] ||
+          'Student'
+        ).slice(0, BLUEPRINT_LIMITS.maxDisplayName);
 
+        if (!existing.exists()) {
           await setDoc(convRef, {
             id: convId,
-            listingId: item.id,
-            listingTitle: item.title.slice(0, BLUEPRINT_LIMITS.maxTitle),
-            listingPrice: item.price,
-            listingImageKey: item.imageKey,
-            buyerId: user.uid,
+            listingId: target.listingId,
+            listingTitle: target.title.slice(0, BLUEPRINT_LIMITS.maxTitle),
+            listingPrice: target.price,
+            listingImageKey: target.imageKey,
+            buyerId: user!.uid,
             buyerName,
-            sellerId: item.sellerId,
-            sellerName: item.sellerName.slice(0, BLUEPRINT_LIMITS.maxDisplayName),
-            lastMessageText: '',
-            lastMessageSenderId: '',
+            sellerId: target.sellerId,
+            sellerName: target.sellerName.slice(0, BLUEPRINT_LIMITS.maxDisplayName),
+            lastMessageText: initialOrderMessage ? initialOrderMessage.slice(0, BLUEPRINT_LIMITS.maxLastMessage) : '',
+            lastMessageSenderId: initialOrderMessage ? user!.uid : '',
             lastOfferAmount: 0,
-            unreadFor: '',
+            unreadFor: initialOrderMessage ? target.sellerId : '',
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
         }
-        setActiveConversationId(convId);
-        setView('messages');
+
+        if (initialOrderMessage) {
+          const msgId = `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+          const batch = writeBatch(db);
+          batch.set(doc(db, 'conversations', convId, 'messages', msgId), {
+            id: msgId,
+            senderId: user!.uid,
+            senderName: buyerName,
+            text: initialOrderMessage.slice(0, BLUEPRINT_LIMITS.maxMessageText),
+            kind: 'order',
+            offerAmount: 0,
+            createdAt: serverTimestamp(),
+          });
+          batch.update(convRef, {
+            lastMessageText: initialOrderMessage.slice(0, BLUEPRINT_LIMITS.maxLastMessage),
+            lastMessageSenderId: user!.uid,
+            lastOfferAmount: 0,
+            unreadFor: target.sellerId,
+            updatedAt: serverTimestamp(),
+          });
+          await batch.commit();
+        }
+
+        return convId;
       } catch (err) {
         try {
           handleFirestoreError(err, OperationType.WRITE, `conversations/${convId}`);
         } catch (wrapped) {
           showToast(parseFirestoreUserMessage(wrapped));
         }
+        return null;
       }
     },
-    [handleSignIn, profile, showToast, user]
+    [activeUid, demoMode, createLocalConversation, profile, showToast, user]
   );
+
+  const handleMessageSeller = useCallback(
+    async (item: CatalogItem) => {
+      const convId = await ensureConversation({
+        listingId: item.id,
+        title: item.title,
+        price: item.price,
+        imageKey: item.imageKey,
+        sellerId: item.sellerId,
+        sellerName: item.sellerName,
+      });
+      if (convId) {
+        setActiveConversationId(convId);
+        setView('messages');
+      }
+    },
+    [ensureConversation]
+  );
+
+  const handleContactOrderSeller = useCallback(
+    async (target: {
+      listingId: string;
+      title: string;
+      price: number;
+      imageKey: ImageKey;
+      sellerId: string;
+      sellerName: string;
+    }) => {
+      const convId = await ensureConversation(target);
+      if (convId) {
+        setActiveConversationId(convId);
+        setView('messages');
+      }
+    },
+    [ensureConversation]
+  );
+
+  const handleEnsureOrderChats = useCallback(
+    async (
+      targets: {
+        listingId: string;
+        title: string;
+        price: number;
+        imageKey: ImageKey;
+        sellerId: string;
+        sellerName: string;
+      }[]
+    ) => {
+      for (const target of targets) {
+        await ensureConversation(
+          target,
+          `Hi ${target.sellerName}! I just placed an order for "${target.title}". Where and when on campus should we meet to exchange it?`
+        );
+      }
+    },
+    [ensureConversation]
+  );
+
+  const handlePlaceDemoOrder = useCallback(
+    (
+      orderWithItems: DemoOrderWithItems,
+      sellerTargets: {
+        listingId: string;
+        title: string;
+        price: number;
+        imageKey: ImageKey;
+        sellerId: string;
+        sellerName: string;
+      }[]
+    ) => {
+      setDemoPurchases((prev) => [orderWithItems, ...prev]);
+      sellerTargets.forEach((target) => {
+        createLocalConversation(
+          target,
+          `Hi ${target.sellerName}! I just placed an order for "${target.title}". Where and when on campus should we meet to exchange it?`
+        );
+      });
+    },
+    [createLocalConversation]
+  );
+
+  const handleContactOrderLineSeller = useCallback(
+    async (line: OrderLineItem) => {
+      if (!line.sellerId) return;
+      await handleContactOrderSeller({
+        listingId: line.productId,
+        title: line.title,
+        price: line.price,
+        imageKey: line.imageKey,
+        sellerId: line.sellerId,
+        sellerName: line.sellerName || 'Seller',
+      });
+    },
+    [handleContactOrderSeller]
+  );
+
+  const handleMarkNotificationRead = useCallback(
+    async (notifId: string) => {
+      if (demoMode || notifId.startsWith('ntf_demo_')) {
+        setDemoNotifications((prev) =>
+          prev.map((n) => (n.id === notifId ? { ...n, read: true } : n))
+        );
+        return;
+      }
+      try {
+        await updateDoc(doc(db, 'notifications', notifId), {
+          read: true,
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `notifications/${notifId}`);
+      }
+    },
+    [demoMode]
+  );
+
+  const handleDeleteNotification = useCallback(
+    async (notifId: string) => {
+      if (demoMode || notifId.startsWith('ntf_demo_')) {
+        setDemoNotifications((prev) => prev.filter((n) => n.id !== notifId));
+        return;
+      }
+      try {
+        await deleteDoc(doc(db, 'notifications', notifId));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `notifications/${notifId}`);
+      }
+    },
+    [demoMode]
+  );
+
+  const handleOpenNotificationChat = useCallback(
+    async (notif: NotificationRecord) => {
+      if (!notif.read) {
+        void handleMarkNotificationRead(notif.id);
+      }
+      if (demoMode || notif.id.startsWith('ntf_demo_')) {
+        const match = demoConversations.find((c) => c.listingId === notif.listingId);
+        if (match) {
+          setActiveConversationId(match.id);
+          setView('messages');
+          return;
+        }
+        const convId = `demo_conv_${sanitizeIdSegment(notif.listingId)}`;
+        setDemoConversations((prev) => [
+          {
+            id: convId,
+            listingId: notif.listingId,
+            listingTitle: notif.listingTitle,
+            listingPrice: notif.amount,
+            listingImageKey: notif.listingImageKey,
+            buyerId: notif.senderId,
+            buyerName: notif.senderName,
+            sellerId: DEMO_USER_ID,
+            sellerName: demoProfile.displayName,
+            lastMessageText: notif.message.slice(0, BLUEPRINT_LIMITS.maxLastMessage),
+            lastMessageSenderId: notif.senderId,
+            lastOfferAmount: 0,
+            unreadFor: '',
+          },
+          ...prev,
+        ]);
+        setActiveConversationId(convId);
+        setView('messages');
+        return;
+      }
+      const convId = buildConversationId(notif.senderId, notif.recipientId, notif.listingId);
+      setActiveConversationId(convId);
+      setView('messages');
+    },
+    [handleMarkNotificationRead, demoMode, demoConversations, demoProfile.displayName]
+  );
+
+  const handleOpenSaleChat = useCallback(
+    (sale: DemoSaleRecord) => {
+      const existing = demoConversations.find(
+        (c) => c.listingId === sale.listingId || c.buyerId === sale.buyerId
+      );
+      if (existing) {
+        setActiveConversationId(existing.id);
+        setView('messages');
+        return;
+      }
+      const convId = `demo_sale_${sanitizeIdSegment(sale.id)}`;
+      setDemoConversations((prev) => [
+        {
+          id: convId,
+          listingId: sale.listingId,
+          listingTitle: sale.listingTitle,
+          listingPrice: sale.amount,
+          listingImageKey: sale.listingImageKey,
+          buyerId: sale.buyerId,
+          buyerName: sale.buyerName,
+          sellerId: DEMO_USER_ID,
+          sellerName: demoProfile.displayName,
+          lastMessageText: `Order ${sale.orderId} · Open chat to arrange the handover.`,
+          lastMessageSenderId: sale.buyerId,
+          lastOfferAmount: 0,
+          unreadFor: '',
+        },
+        ...prev,
+      ]);
+      setView('messages');
+      setActiveConversationId(convId);
+    },
+    [demoConversations, demoProfile.displayName]
+  );
+
+  const handleCreateDemoListing = useCallback((listing: StudentListing) => {
+    setDemoListings((prev) => [listing, ...prev]);
+    setPhotoVersion((v) => v + 1);
+  }, []);
 
   const handleUpdateListingStatus = useCallback(
     async (listingId: string, status: ListingStatus) => {
-      const target = listings.find((l) => l.id === listingId);
-      if (!target || target.status === 'sold') return;
+      if (listingId.startsWith('sample-')) {
+        setDemoListings((prev) =>
+          prev.map((lst) => (lst.id === listingId ? { ...lst, status } : lst))
+        );
+        if (selectedProduct?.id === listingId) {
+          setSelectedProduct((prev) => (prev ? { ...prev, status } : null));
+        }
+        showToast(status === 'sold' ? 'Marked as Sold.' : 'Marked as Available.');
+        return;
+      }
       try {
         await updateDoc(doc(db, 'listings', listingId), {
           status,
@@ -552,7 +1069,7 @@ function QuadMarketApp() {
         if (selectedProduct?.id === listingId) {
           setSelectedProduct((prev) => (prev ? { ...prev, status } : null));
         }
-        showToast(`Listing marked as ${status}.`);
+        showToast(status === 'sold' ? 'Marked as Sold.' : 'Marked as Available.');
       } catch (err) {
         try {
           handleFirestoreError(err, OperationType.UPDATE, `listings/${listingId}`);
@@ -561,19 +1078,32 @@ function QuadMarketApp() {
         }
       }
     },
-    [listings, loadListings, selectedProduct?.id, showToast]
+    [loadListings, selectedProduct?.id, showToast]
   );
 
   const handleDeleteListing = useCallback(
     async (listingId: string) => {
+      if (listingId.startsWith('sample-')) {
+        removeListingImages(listingId);
+        setPhotoVersion((v) => v + 1);
+        setDemoListings((prev) => prev.filter((lst) => lst.id !== listingId));
+        if (selectedProduct?.id === listingId) {
+          setSelectedProduct(null);
+          setView('shop');
+        }
+        showToast('Listing removed.');
+        return;
+      }
       try {
         await deleteDoc(doc(db, 'listings', listingId));
+        removeListingImages(listingId);
+        setPhotoVersion((v) => v + 1);
         await loadListings();
         if (selectedProduct?.id === listingId) {
           setSelectedProduct(null);
-          setView('resale');
+          setView('shop');
         }
-        showToast('Listing removed.');
+        showToast('Listing deleted.');
       } catch (err) {
         try {
           handleFirestoreError(err, OperationType.DELETE, `listings/${listingId}`);
@@ -585,27 +1115,54 @@ function QuadMarketApp() {
     [loadListings, selectedProduct?.id, showToast]
   );
 
-  const allCatalog = useMemo(() => {
-    const resaleItems = listings.map(listingToCatalogItem);
-    return [...resaleItems, ...STORE_CATALOG];
-  }, [listings]);
+  const allListingsMerged = useMemo(() => {
+    void photoVersion;
+    const photoMap = readUploadedImagesMap();
+    return [...listings, ...demoListings].map((lst) => ({
+      ...lst,
+      imageUrls: lst.imageUrls?.length ? lst.imageUrls : photoMap[lst.id],
+    }));
+  }, [listings, demoListings, photoVersion]);
+
+  const allCatalog = useMemo(
+    () => allListingsMerged.map(listingToCatalogItem),
+    [allListingsMerged]
+  );
 
   const myListings = useMemo(() => {
-    if (!user) return [];
-    return listings.filter((l) => l.sellerId === user.uid);
-  }, [listings, user]);
+    if (!activeUid) return [];
+    return allListingsMerged.filter((l) => l.sellerId === activeUid);
+  }, [allListingsMerged, activeUid]);
+
+  const wishlistedItems = useMemo(
+    () => allCatalog.filter((item) => savedIds.includes(item.id)),
+    [allCatalog, savedIds]
+  );
+
+  const categoryCounts = useMemo(() => {
+    const counts: Record<CategoryId, number> = {
+      clothing: 0,
+      electronics: 0,
+      stationery: 0,
+      books: 0,
+      bicycles: 0,
+      dorm: 0,
+    };
+    allCatalog.forEach((item) => {
+      counts[item.category] = (counts[item.category] || 0) + 1;
+    });
+    return counts;
+  }, [allCatalog]);
 
   const filteredCatalog = useMemo(() => {
-    const effectiveSource =
-      view === 'shop' ? 'store' : view === 'resale' ? 'resale' : sourceFilter;
-
     const queryLower = searchQuery.trim().toLowerCase();
     const list = allCatalog.filter((item) => {
-      if (effectiveSource !== 'all' && item.source !== effectiveSource) return false;
+      if (hideSold && item.status === 'sold') return false;
       if (selectedCategory !== 'all' && item.category !== selectedCategory) return false;
-      if (onlySaved && !savedIds.includes(item.id)) return false;
+      if (onlyWishlist && !savedIds.includes(item.id)) return false;
       if (queryLower) {
-        const hay = `${item.title} ${item.category} ${item.description} ${item.sellerName} ${item.campusLocation}`.toLowerCase();
+        const detailText = Object.values(item.details || {}).join(' ');
+        const hay = `${item.title} ${item.category} ${item.description} ${detailText} ${item.sellerName}`.toLowerCase();
         if (!hay.includes(queryLower)) return false;
       }
       return true;
@@ -618,44 +1175,44 @@ function QuadMarketApp() {
       return [...list].sort((a, b) => b.price - a.price);
     }
     return list;
-  }, [allCatalog, onlySaved, savedIds, searchQuery, selectedCategory, sortBy, sourceFilter, view]);
+  }, [allCatalog, hideSold, onlyWishlist, savedIds, searchQuery, selectedCategory, sortBy]);
 
   const cartCount = useMemo(
     () => cartItems.reduce((sum, item) => sum + item.quantity, 0),
     [cartItems]
   );
 
+  // Always snap cleanly to the top when changing views (prevents chat/account jumping to bottom)
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+  }, [view]);
+
   const handleNavigate = (next: AppView) => {
     setView(next);
-    if (next === 'shop') setSourceFilter('store');
-    if (next === 'resale') setSourceFilter('resale');
-    if (next === 'home') setSourceFilter('all');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
   };
 
   const handleSelectCategory = (category: CategoryId) => {
     setSelectedCategory(category);
-    setOnlySaved(false);
+    setOnlyWishlist(false);
     setView('shop');
-    setSourceFilter('all');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
   };
 
   const handleOpenProduct = (item: CatalogItem) => {
     setSelectedProduct(item);
     setView('product');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
   };
 
   const scrollToCatalog = () => {
     catalogSectionRef.current?.scrollIntoView({ behavior: 'smooth' });
   };
 
-  const showCatalogPage = view === 'home' || view === 'shop' || view === 'resale';
+  const showCatalogPage = view === 'home' || view === 'shop';
 
   return (
-    <div className="relative flex min-h-screen flex-col overflow-x-clip bg-[#F3F3EF] text-[#14181F]">
-      {/* Animated drifting background texture & interactive sheen */}
+    <div className="relative flex min-h-screen flex-col overflow-x-clip bg-transparent text-[#2B241E]">
       <AmbientBackdrop />
 
       <div className="relative z-10 flex min-h-screen flex-col">
@@ -665,92 +1222,108 @@ function QuadMarketApp() {
           cartCount={cartCount}
           onOpenCart={() => setCartOpen(true)}
           unreadMessages={unreadMessages}
+          unreadNotifications={unreadNotifications}
           bagBumpKey={bagBumpKey}
           bagBtnRef={bagBtnRef}
         />
 
         <main className="flex-1">
           {view === 'home' && (
-            <section className="mx-auto max-w-7xl px-6 pt-10 pb-12 lg:px-8 lg:pt-14">
-              <div className="grid grid-cols-1 items-stretch gap-10 lg:grid-cols-12 lg:gap-12">
-                <div className="animate-rise flex flex-col justify-center lg:col-span-5">
-                  <p className="text-xs font-medium text-[#555E68]">
-                    Campus Store · Student Exchange
+            <section className="animate-view-switch mx-auto max-w-7xl px-4 pt-8 pb-10 sm:px-6 sm:pt-12 sm:pb-12 lg:px-8 lg:pt-14">
+              <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12 lg:gap-12">
+                <div className="flex flex-col justify-center lg:col-span-6">
+                  <p className="text-xs font-semibold tracking-wider text-[#8C6A43] uppercase">
+                    Campus Peer Marketplace
                   </p>
-                  <h1 className="mt-3 font-display text-[clamp(2.25rem,4vw,3.6rem)] font-bold leading-[1.06] tracking-tight text-[#14181F] [text-wrap:balance]">
-                    Everything for the semester, new or passed down.
+                  <h1 className="mt-3 font-display text-[clamp(2.25rem,4.5vw,3.75rem)] font-medium leading-[1.06] tracking-[-0.02em] text-[#2B241E] [text-wrap:balance]">
+                    Buy and sell campus essentials, <em className="italic font-normal text-[#2F4A3A]">directly</em>.
                   </h1>
-                  <p className="mt-5 max-w-md text-[15px] leading-relaxed text-[#555E68]">
-                    Shop campus clothing, electronics, and drafting stationery, or buy and sell textbooks and used bicycles directly with fellow students.
+                  <p className="mt-4 max-w-lg text-[15px] leading-[1.68] text-[#65594E]">
+                    A quieter, more reliable place for students to trade verified pre-owned gear—with honest condition details, private messaging, and zero outside clutter.
                   </p>
 
-                  <div className="mt-8 flex flex-wrap items-center gap-4">
+                  <div className="mt-7 flex flex-wrap items-center gap-3.5 sm:mt-8">
                     <RippleButton
                       onClick={scrollToCatalog}
-                      className="btn-kinetic rounded-lg bg-[#1B3B5F] px-6 py-3 text-sm font-medium text-white shadow-[0_10px_24px_-10px_rgba(27,59,95,0.5)] hover:bg-[#132C47]"
+                      className="btn-kinetic min-h-[44px] rounded-lg bg-[#2F4A3A] px-6 py-3 text-sm font-medium text-[#FCF9F4] hover:bg-[#23382C]"
                     >
-                      Browse Catalog
+                      Browse Shop
                     </RippleButton>
                     <button
                       type="button"
                       onClick={() => handleNavigate('sell')}
-                      className="btn-ghost-kinetic rounded-lg border border-transparent px-3 py-2.5 text-sm font-semibold text-[#14181F] underline decoration-[#C8C8BE] underline-offset-4 hover:border-[#DFDFD7] hover:bg-[#FFFFFF]/80 hover:decoration-[#1B3B5F]"
+                      className="btn-ghost-kinetic min-h-[44px] rounded-lg border border-[#C7B9A5]/85 bg-[#FCF9F4] px-5 py-3 text-sm font-medium text-[#2B241E] hover:border-[#2F4A3A]"
                     >
-                      List an Item
+                      Sell an item
                     </button>
                   </div>
 
-                  <dl className="mt-10 grid grid-cols-3 gap-4 border-t border-[#DFDFD7] pt-6">
-                    <div>
-                      <dt className="text-xs text-[#767F89]">Categories</dt>
-                      <dd className="mt-1 font-mono text-lg font-semibold tabular-nums text-[#14181F]">
-                        6
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-xs text-[#767F89]">Campus Pickup</dt>
-                      <dd className="mt-1 font-mono text-lg font-semibold tabular-nums text-[#14181F]">
-                        $0
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-xs text-[#767F89]">Student Listings</dt>
-                      <dd className="mt-1 font-mono text-lg font-semibold tabular-nums text-[#14181F]">
-                        {listings.filter((l) => l.status === 'available').length}
-                      </dd>
-                    </div>
-                  </dl>
+                  {!activeUid && (
+                    <button
+                      type="button"
+                      onClick={() => handleNavigate('account')}
+                      className="mt-5 w-fit text-xs font-medium text-[#2F4A3A] underline decoration-[#2F4A3A]/40 underline-offset-4 transition-colors hover:decoration-[#2F4A3A]"
+                    >
+                      Sign in or try the Demo Student Account →
+                    </button>
+                  )}
                 </div>
 
-                {/* Interactive 3D Hero Stage with moving parallax object & offset depth plate */}
-                <div className="animate-rise lg:col-span-7" style={{ animationDelay: '90ms' }}>
-                  <div className="relative h-full animate-float-gentle">
+                {/* Tactile interactive category showcase replacing giant hero photograph */}
+                <div className="lg:col-span-6">
+                  <div className="relative">
                     <div
                       aria-hidden="true"
-                      className="absolute inset-3 -right-2 -bottom-3 rounded-2xl bg-gradient-to-br from-[#1B3B5F]/18 to-[#14181F]/10 blur-[2px]"
+                      className="absolute -inset-2 -right-2.5 -bottom-2.5 rotate-[0.65deg] rounded-2xl border border-[#2B241E]/8 bg-[#E6DDCE]/75"
                     />
-                    <TiltStage
-                      maxTilt={5.5}
-                      glare={true}
-                      className="hero-stage-shell relative h-full w-full overflow-hidden border border-[#DFDFD7] bg-[#ECECE8]"
-                    >
-                      <div className="aspect-[4/3] h-full w-full overflow-hidden lg:aspect-auto lg:min-h-[430px]">
-                        <div
-                          className="h-full w-full transition-transform duration-150 ease-out"
-                          style={{
-                            transform:
-                              'translate3d(var(--obj-x, 0px), var(--obj-y, 0px), 0) scale(var(--obj-scale, 1))',
-                            willChange: 'transform',
-                          }}
+                    <div className="vellum-panel relative rounded-2xl p-4 sm:p-6">
+                      <div className="mb-4 flex items-center justify-between border-b border-[#DDD3C4]/80 pb-3">
+                        <p className="font-display text-base font-semibold text-[#2B241E]">
+                          Explore by category
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => handleNavigate('shop')}
+                          className="text-xs font-medium text-[#2F4A3A] hover:underline"
                         >
-                          <ProductMedia
-                            imageKey="hero_campus"
-                            alt="Curated college essentials including a navy hoodie, laptop, hardcover textbook, notebook, and coffee mug"
-                            className="h-full w-full"
-                          />
-                        </div>
+                          View all →
+                        </button>
                       </div>
-                    </TiltStage>
+
+                      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                        {CATEGORIES.map((cat) => {
+                          const meta = CATEGORY_META[cat.id];
+                          const Icon = meta.icon;
+                          const count = categoryCounts[cat.id] || 0;
+                          return (
+                            <button
+                              key={cat.id}
+                              type="button"
+                              onClick={() => handleSelectCategory(cat.id)}
+                              className="btn-ghost-kinetic group flex flex-col justify-between rounded-xl border border-[#DDD3C4]/90 bg-[#FCF9F4] p-3.5 text-left transition-all duration-150 hover:border-[#2F4A3A]/55 hover:bg-[#FDFBF7] sm:p-4"
+                            >
+                              <div className="flex w-full items-start justify-between">
+                                <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#DDD3C4]/80 bg-[#F4EFE6] text-[#2F4A3A] transition-colors group-hover:bg-[#2F4A3A] group-hover:text-[#FCF9F4]">
+                                  <Icon className="h-4 w-4" strokeWidth={1.85} />
+                                </span>
+                                <ArrowUpRight className="h-3.5 w-3.5 text-[#86786A] opacity-60 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[#2F4A3A] group-hover:opacity-100" />
+                              </div>
+                              <div className="mt-4">
+                                <p className="font-display text-sm font-semibold text-[#2B241E]">
+                                  {cat.label}
+                                </p>
+                                <p className="mt-0.5 line-clamp-1 text-[11px] text-[#86786A]">
+                                  {meta.note}
+                                </p>
+                                <p className="mt-2 font-mono text-[11px] font-medium tabular-nums text-[#2F4A3A]">
+                                  {count} {count === 1 ? 'listing' : 'listings'}
+                                </p>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -760,63 +1333,41 @@ function QuadMarketApp() {
           {showCatalogPage && (
             <section
               ref={catalogSectionRef}
-              className="mx-auto max-w-7xl px-6 py-10 lg:px-8"
+              className="animate-view-switch mx-auto max-w-7xl px-4 py-7 sm:px-6 sm:py-10 lg:px-8"
             >
               <div className="flex flex-wrap items-end justify-between gap-4">
                 <div>
-                  <h2 className="font-display text-2xl font-bold tracking-tight text-[#14181F] sm:text-3xl">
-                    {view === 'shop'
-                      ? 'Campus Store'
-                      : view === 'resale'
-                      ? 'Student Resale'
-                      : 'Featured Catalog'}
+                  <h2 className="font-display text-2xl font-semibold tracking-tight text-[#2B241E] sm:text-3xl">
+                    {view === 'shop' ? 'Shop' : 'Latest on campus'}
                   </h2>
-                  <p className="mt-1 text-sm text-[#555E68]">
-                    {view === 'resale'
-                      ? 'Pre-owned books, stationery, electronics, and bicycles listed directly by students.'
-                      : 'Hover cards to tilt and inspect items, save favorites, or add straight to your bag.'}
+                  <p className="mt-1 text-sm text-[#65594E]">
+                    Pre-owned goods listed directly by students, priced fairly in INR.
                   </p>
                 </div>
 
-                {view === 'home' && (
-                  <div className="inline-flex items-center gap-1 rounded-lg border border-[#DFDFD7] bg-[#FFFFFF]/85 p-1 shadow-[0_4px_14px_-8px_rgba(20,24,31,0.16)] backdrop-blur-sm">
-                    {(
-                      [
-                        { id: 'all', label: 'All Items' },
-                        { id: 'store', label: 'Campus Store' },
-                        { id: 'resale', label: 'Student Resale' },
-                      ] as const
-                    ).map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => setSourceFilter(opt.id)}
-                        className={`whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium transition-all duration-150 active:scale-[0.96] ${
-                          sourceFilter === opt.id
-                            ? 'bg-[#1B3B5F] text-white shadow-sm'
-                            : 'text-[#555E68] hover:text-[#14181F]'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
+                <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-[#65594E]">
+                  <input
+                    type="checkbox"
+                    checked={hideSold}
+                    onChange={(e) => setHideSold(e.target.checked)}
+                    className="h-4 w-4 rounded border-[#C7B9A5] accent-[#2F4A3A]"
+                  />
+                  Hide sold items
+                </label>
               </div>
 
-              {/* Filter & Search Toolbar */}
-              <div className="mt-6 flex flex-col gap-4 rounded-xl border border-[#DFDFD7] bg-[#FFFFFF]/85 px-4 py-3.5 shadow-[0_8px_24px_-14px_rgba(20,24,31,0.15)] backdrop-blur-sm lg:flex-row lg:items-center lg:justify-between">
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0">
+              <div className="vellum-panel mt-5 flex flex-col gap-3 rounded-xl px-3.5 py-3 sm:mt-6 sm:px-4 sm:py-3.5 lg:flex-row lg:items-center lg:justify-between">
+                <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5 lg:pb-0">
                   <button
                     type="button"
                     onClick={() => {
                       setSelectedCategory('all');
-                      setOnlySaved(false);
+                      setOnlyWishlist(false);
                     }}
-                    className={`btn-ghost-kinetic shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium ${
-                      selectedCategory === 'all' && !onlySaved
-                        ? 'bg-[#1B3B5F] text-white shadow-sm'
-                        : 'text-[#555E68] hover:bg-[#ECECE8] hover:text-[#14181F]'
+                    className={`btn-tab-pill shrink-0 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-medium ${
+                      selectedCategory === 'all' && !onlyWishlist
+                        ? 'is-active bg-[#2F4A3A] text-white'
+                        : 'text-[#65594E] hover:bg-[#ECE4D7] hover:text-[#2B241E]'
                     }`}
                   >
                     All
@@ -827,12 +1378,12 @@ function QuadMarketApp() {
                       type="button"
                       onClick={() => {
                         setSelectedCategory(cat.id);
-                        setOnlySaved(false);
+                        setOnlyWishlist(false);
                       }}
-                      className={`btn-ghost-kinetic shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium ${
-                        selectedCategory === cat.id && !onlySaved
-                          ? 'bg-[#1B3B5F] text-white shadow-sm'
-                          : 'text-[#555E68] hover:bg-[#ECECE8] hover:text-[#14181F]'
+                      className={`btn-tab-pill shrink-0 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-medium ${
+                        selectedCategory === cat.id && !onlyWishlist
+                          ? 'is-active bg-[#2F4A3A] text-white'
+                          : 'text-[#65594E] hover:bg-[#ECE4D7] hover:text-[#2B241E]'
                       }`}
                     >
                       {cat.label}
@@ -840,55 +1391,61 @@ function QuadMarketApp() {
                   ))}
                   <button
                     type="button"
-                    onClick={() => setOnlySaved((prev) => !prev)}
-                    className={`btn-ghost-kinetic inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border px-3 py-1.5 text-xs font-medium ${
-                      onlySaved
-                        ? 'border-[#991B1B]/30 bg-[#991B1B]/10 text-[#991B1B]'
-                        : 'border-transparent text-[#555E68] hover:bg-[#ECECE8] hover:text-[#14181F]'
+                    onClick={() => setOnlyWishlist((prev) => !prev)}
+                    className={`btn-tab-pill inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3.5 py-2 text-xs font-medium ${
+                      onlyWishlist
+                        ? 'is-active border-[#8E352E]/30 bg-[#8E352E]/10 text-[#8E352E]'
+                        : 'border-transparent text-[#65594E] hover:bg-[#ECE4D7] hover:text-[#2B241E]'
                     }`}
                   >
-                    <Heart className={`h-3.5 w-3.5 ${onlySaved ? 'fill-current' : ''}`} />
+                    <Heart className={`h-3.5 w-3.5 ${onlyWishlist ? 'fill-current' : ''}`} />
                     <span className="tabular-nums">Saved ({savedIds.length})</span>
                   </button>
                 </div>
 
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-2.5 sm:gap-3">
                   <div className="relative flex-1 sm:w-60 sm:flex-none">
-                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#767F89]" />
+                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#86786A]" />
                     <input
                       type="search"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Search items..."
-                      aria-label="Search catalog"
-                      className="w-full rounded-md border border-[#DFDFD7] bg-[#FFFFFF] py-2 pl-9 pr-3 text-sm text-[#14181F] transition-shadow focus:shadow-[0_0_0_3px_rgba(27,59,95,0.12)]"
+                      placeholder="Search items, brands..."
+                      aria-label="Search listed items"
+                      className="w-full rounded-lg border border-[#DDD3C4] bg-[#FCF9F4] py-2 pl-9 pr-3 text-sm text-[#2B241E]"
                     />
                   </div>
                   <select
                     aria-label="Sort products"
                     value={sortBy}
                     onChange={(e) => setSortBy(e.target.value as 'featured' | 'price-asc' | 'price-desc')}
-                    className="rounded-md border border-[#DFDFD7] bg-[#FFFFFF] px-3 py-2 text-xs font-medium text-[#14181F] transition-shadow hover:border-[#1B3B5F]"
+                    className="rounded-lg border border-[#DDD3C4] bg-[#FCF9F4] px-3 py-2 text-xs font-medium text-[#2B241E] hover:border-[#2F4A3A]"
                   >
-                    <option value="featured">Featured</option>
-                    <option value="price-asc">Price: Low to High</option>
-                    <option value="price-desc">Price: High to Low</option>
+                    <option value="featured">Newest</option>
+                    <option value="price-asc">Low to high</option>
+                    <option value="price-desc">High to low</option>
                   </select>
                 </div>
               </div>
 
-              {/* Product Grid with layered shadows & 3D tilt */}
-              {filteredCatalog.length > 0 ? (
-                <div className="mt-9 grid grid-cols-1 gap-x-7 gap-y-9 sm:grid-cols-2 lg:grid-cols-3">
+              {listingsLoading ? (
+                <div className="mt-8 rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] px-8 py-14 text-center text-sm text-[#65594E]">
+                  Loading student listings...
+                </div>
+              ) : filteredCatalog.length > 0 ? (
+                <div
+                  key={`${selectedCategory}-${onlyWishlist}-${hideSold}-${sortBy}`}
+                  className="animate-tab-panel mt-7 grid grid-cols-1 gap-x-6 gap-y-7 sm:mt-9 sm:grid-cols-2 sm:gap-x-7 sm:gap-y-9 lg:grid-cols-3"
+                >
                   {filteredCatalog.map((item, idx) => (
                     <ProductCard
-                      key={`${item.source}-${item.id}`}
+                      key={item.id}
                       item={item}
                       index={idx}
                       isSaved={savedIds.includes(item.id)}
                       onToggleSave={handleToggleSave}
                       onQuickView={(selected) => setQuickViewItem(selected)}
-                      isOwnListing={Boolean(user && item.source === 'resale' && item.sellerId === user.uid)}
+                      isOwnListing={Boolean(activeUid && item.sellerId === activeUid)}
                       onSelect={handleOpenProduct}
                       onAddToCart={(selected, originEl) => handleAddToCart(selected, undefined, originEl)}
                       onMessageSeller={(selected) => void handleMessageSeller(selected)}
@@ -896,41 +1453,44 @@ function QuadMarketApp() {
                   ))}
                 </div>
               ) : (
-                <div className="mt-9 rounded-2xl border border-[#DFDFD7] bg-[#FFFFFF] px-8 py-14 text-center shadow-[0_14px_34px_-16px_rgba(20,24,31,0.12)]">
-                  <p className="font-display text-lg font-semibold text-[#14181F]">
-                    {onlySaved
-                      ? 'No saved items yet'
-                      : view === 'resale' && !listingsLoading && listings.length === 0
-                      ? 'No student resale listings yet'
-                      : 'No matching items found'}
+                <div className="mt-9 rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] px-8 py-14 text-center shadow-[0_12px_28px_-16px_rgba(43,36,30,0.12)]">
+                  <p className="font-display text-lg font-semibold text-[#2B241E]">
+                    {onlyWishlist
+                      ? 'Your wishlist is empty'
+                      : allListingsMerged.length === 0
+                      ? 'No student items listed yet'
+                      : 'Nothing matched your filter'}
                   </p>
-                  <p className="mx-auto mt-2 max-w-md text-sm text-[#555E68]">
-                    {onlySaved
-                      ? 'Click the heart icon on any product listing to bookmark it here for later.'
-                      : view === 'resale' && listings.length === 0
-                      ? 'Be the first on campus to post used textbooks, stationery kits, or a commuter bicycle.'
-                      : 'Try clearing your search or choosing a different category.'}
+                  <p className="mx-auto mt-2 max-w-md text-sm text-[#65594E]">
+                    {onlyWishlist
+                      ? 'Tap the heart on any listing to save it here for later.'
+                      : allListingsMerged.length === 0
+                      ? 'Be the first to sell a textbook, gadget, hoodie, or cycle you own on campus.'
+                      : 'Try clearing your search or picking another category.'}
                   </p>
                   <div className="mt-6 flex flex-wrap justify-center gap-3">
-                    {!onlySaved && (
+                    {!onlyWishlist && (
                       <RippleButton
                         onClick={() => handleNavigate('sell')}
-                        className="btn-kinetic rounded-lg bg-[#1B3B5F] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#132C47]"
+                        className="btn-kinetic rounded-lg bg-[#2F4A3A] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#23382C]"
                       >
-                        List an Item
+                        List an item
                       </RippleButton>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSearchQuery('');
-                        setSelectedCategory('all');
-                        setOnlySaved(false);
-                      }}
-                      className="btn-ghost-kinetic rounded-lg border border-[#DFDFD7] bg-[#FFFFFF] px-5 py-2.5 text-sm font-medium text-[#14181F] hover:border-[#1B3B5F]"
-                    >
-                      Show All Items
-                    </button>
+                    {(onlyWishlist || searchQuery || selectedCategory !== 'all' || hideSold) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchQuery('');
+                          setSelectedCategory('all');
+                          setOnlyWishlist(false);
+                          setHideSold(false);
+                        }}
+                        className="btn-ghost-kinetic rounded-lg border border-[#DDD3C4] bg-[#FCF9F4] px-5 py-2.5 text-sm font-medium text-[#2B241E] hover:border-[#2F4A3A]"
+                      >
+                        Show all items
+                      </button>
+                    )}
                   </div>
                 </div>
               )}
@@ -938,99 +1498,126 @@ function QuadMarketApp() {
           )}
 
           {view === 'home' && (
-            <section className="mx-auto mt-12 max-w-7xl px-6 lg:px-8">
-              <div className="grid grid-cols-1 gap-7 md:grid-cols-3">
-                {[
-                  {
-                    icon: ShoppingBag,
-                    title: '01. Unified Shopping Bag',
-                    copy: 'Combine official campus store essentials with student resale finds in one cart, synced to your account with promo codes and pickup scheduling.',
-                  },
-                  {
-                    icon: MessageSquare,
-                    title: '02. Peer-to-Peer Messaging',
-                    copy: 'Chat live with sellers about textbook editions, bicycle fit, or stationery bundles. Send offers and suggest safe public campus meetup spots.',
-                  },
-                  {
-                    icon: ShieldCheck,
-                    title: '03. Verified Checkout Gateway',
-                    copy: 'Server-side payment sessions verify totals and issue signed receipts via card, UPI, or cash on campus pickup with full order history.',
-                  },
-                ].map((card) => {
-                  const Icon = card.icon;
-                  return (
-                    <div
-                      key={card.title}
-                      className="product-card-shell p-6"
-                    >
-                      <Icon className="h-5 w-5 text-[#1B3B5F]" />
-                      <h3 className="mt-3 font-display text-lg font-semibold text-[#14181F]">
-                        {card.title}
-                      </h3>
-                      <p className="mt-2 text-sm leading-relaxed text-[#555E68]">
-                        {card.copy}
-                      </p>
-                    </div>
-                  );
-                })}
+            <section className="mx-auto mt-10 max-w-7xl px-4 sm:mt-12 sm:px-6 lg:px-8">
+              <div className="vellum-panel grid grid-cols-1 gap-7 rounded-2xl p-6 sm:p-8 md:grid-cols-3 md:gap-8 md:p-10">
+                <div>
+                  <MessageSquare className="h-5 w-5 text-[#2F4A3A]" />
+                  <h3 className="mt-3 font-display text-lg font-medium text-[#2B241E]">
+                    Private conversations
+                  </h3>
+                  <p className="mt-2 text-sm leading-relaxed text-[#65594E]">
+                    Ask questions, negotiate fairly, and decide where to meet—without sharing personal phone numbers.
+                  </p>
+                </div>
+                <div className="md:border-l md:border-[#DDD3C4]/80 md:pl-8">
+                  <Bell className="h-5 w-5 text-[#2F4A3A]" />
+                  <h3 className="mt-3 font-display text-lg font-medium text-[#2B241E]">
+                    Prompt order alerts
+                  </h3>
+                  <p className="mt-2 text-sm leading-relaxed text-[#65594E]">
+                    Orders appear straight in your account so buyers and sellers can coordinate handovers effortlessly.
+                  </p>
+                </div>
+                <div className="md:border-l md:border-[#DDD3C4]/80 md:pl-8">
+                  <ShieldCheck className="h-5 w-5 text-[#2F4A3A]" />
+                  <h3 className="mt-3 font-display text-lg font-medium text-[#2B241E]">
+                    Honest specifications
+                  </h3>
+                  <p className="mt-2 text-sm leading-relaxed text-[#65594E]">
+                    Every category gathers practical details alongside real seller photos, so you know what to expect.
+                  </p>
+                </div>
               </div>
             </section>
           )}
 
           {view === 'product' && selectedProduct && (
-            <ProductDetailView
-              item={selectedProduct}
-              isOwnListing={Boolean(
-                user && selectedProduct.source === 'resale' && selectedProduct.sellerId === user.uid
-              )}
-              onBack={() => setView(selectedProduct.source === 'resale' ? 'resale' : 'shop')}
-              onAddToCart={handleAddToCart}
-              onMessageSeller={(item) => void handleMessageSeller(item)}
-              onUpdateStatus={handleUpdateListingStatus}
-              onDeleteListing={handleDeleteListing}
-            />
+            <div className="animate-view-switch">
+              <ProductDetailView
+                item={selectedProduct}
+                isOwnListing={Boolean(activeUid && selectedProduct.sellerId === activeUid)}
+                isSaved={savedIds.includes(selectedProduct.id)}
+                onToggleSave={handleToggleSave}
+                onBack={() => setView('shop')}
+                onAddToCart={handleAddToCart}
+                onMessageSeller={(item) => void handleMessageSeller(item)}
+                onUpdateStatus={handleUpdateListingStatus}
+                onDeleteListing={handleDeleteListing}
+              />
+            </div>
           )}
 
           {view === 'sell' && (
-            <div className="animate-rise">
+            <div className="animate-view-switch">
               <SellListingView
                 user={user}
+                isDemo={demoMode}
+                demoProfile={demoProfile}
                 onSignIn={handleSignIn}
+                onEnterDemo={handleEnterDemo}
+                onCreateDemoListing={handleCreateDemoListing}
                 onCreated={async () => {
-                  await loadListings();
-                  showToast('Your listing is live in Student Resale.');
-                  setView('resale');
-                  setSourceFilter('resale');
+                  setPhotoVersion((v) => v + 1);
+                  if (!demoMode) await loadListings();
+                  showToast('Your listing is live on Shop.');
+                  setView('shop');
                 }}
               />
             </div>
           )}
 
           {view === 'messages' && (
-            <div className="animate-rise">
+            <div className="animate-view-switch">
               <MessagesView
                 user={user}
+                isDemo={demoMode}
+                activeUserId={activeUid}
                 conversations={conversations}
                 activeConversationId={activeConversationId}
+                demoMessagesMap={demoMessagesMap}
                 onSelectConversation={setActiveConversationId}
+                onSendDemoMessage={handleSendDemoMessage}
+                onMarkDemoRead={handleMarkDemoRead}
                 onSignIn={handleSignIn}
-                onBrowseResale={() => handleNavigate('resale')}
+                onEnterDemo={handleEnterDemo}
+                onBrowseShop={() => handleNavigate('shop')}
               />
             </div>
           )}
 
           {view === 'account' && (
-            <div className="animate-rise">
+            <div className="animate-view-switch">
               <AccountView
                 user={user}
-                profile={profile}
+                isDemo={demoMode}
+                profile={activeProfile}
                 myListings={myListings}
+                wishlistedItems={wishlistedItems}
+                notifications={activeNotifications}
+                demoPurchases={demoPurchases}
+                demoSales={demoSales}
                 onSignIn={handleSignIn}
                 onSignOut={handleSignOut}
-                onProfileSaved={(next) => setProfile(next)}
+                onEnterDemo={handleEnterDemo}
+                onExitDemo={handleExitDemo}
+                onProfileSaved={(next) => {
+                  if (demoMode) {
+                    setDemoProfile(next);
+                  } else {
+                    setProfile(next);
+                  }
+                }}
                 onUpdateListingStatus={handleUpdateListingStatus}
                 onDeleteListing={handleDeleteListing}
+                onToggleSave={handleToggleSave}
+                onOpenProduct={handleOpenProduct}
+                onMarkNotificationRead={handleMarkNotificationRead}
+                onDeleteNotification={handleDeleteNotification}
+                onOpenNotificationChat={handleOpenNotificationChat}
+                onContactOrderSeller={handleContactOrderLineSeller}
+                onOpenSaleChat={handleOpenSaleChat}
                 onGoSell={() => handleNavigate('sell')}
+                onGoShop={() => handleNavigate('shop')}
               />
             </div>
           )}
@@ -1044,20 +1631,27 @@ function QuadMarketApp() {
         onClose={() => setCartOpen(false)}
         items={cartItems}
         user={user}
-        profile={profile}
+        isDemo={demoMode}
+        activeUserId={activeUid}
+        profile={activeProfile}
         onSignIn={handleSignIn}
+        onEnterDemo={handleEnterDemo}
         onUpdateQty={handleUpdateQty}
         onRemoveItem={handleRemoveCartItem}
         onClearCart={handleClearCart}
         onViewOrders={() => handleNavigate('account')}
+        onContactOrderSeller={handleContactOrderSeller}
+        onEnsureOrderChats={handleEnsureOrderChats}
+        onPlaceDemoOrder={handlePlaceDemoOrder}
+        onOrderPlaced={() => {
+          showToast('Order placed — the seller has been notified.');
+        }}
       />
 
       <QuickViewModal
         item={quickViewItem}
         isSaved={Boolean(quickViewItem && savedIds.includes(quickViewItem.id))}
-        isOwnListing={Boolean(
-          user && quickViewItem?.source === 'resale' && quickViewItem.sellerId === user.uid
-        )}
+        isOwnListing={Boolean(activeUid && quickViewItem?.sellerId === activeUid)}
         onClose={() => setQuickViewItem(null)}
         onToggleSave={handleToggleSave}
         onAddToCart={handleAddToCart}
@@ -1071,7 +1665,7 @@ function QuadMarketApp() {
         <div
           role="status"
           aria-live="polite"
-          className="animate-toast-up fixed bottom-6 left-1/2 z-50 rounded-lg bg-[#14181F] px-4 py-2.5 text-sm font-medium text-white shadow-[0_14px_34px_-10px_rgba(20,24,31,0.45)]"
+          className="animate-toast-up fixed bottom-6 left-1/2 z-50 rounded-lg bg-[#2B241E] px-4 py-2.5 text-sm font-medium text-white shadow-[0_12px_28px_-10px_rgba(43,36,30,0.45)]"
         >
           {toast}
         </div>

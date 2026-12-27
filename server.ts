@@ -23,25 +23,25 @@ const SIGNING_SECRET =
 const STRIPE_SECRET_KEY = process.env.STRIPE_SECRET_KEY || '';
 const HAS_STRIPE = STRIPE_SECRET_KEY.startsWith('sk_');
 
-// Authoritative server-side catalog prices so client cannot tamper with store prices
+// Authoritative server-side catalog prices in INR so client cannot tamper with store prices
 const STORE_PRICES: Record<string, number> = {
-  'store-crewneck-navy': 42,
-  'store-hoodie-heather': 54,
-  'store-tote-canvas': 18,
-  'store-headphones-anc': 119,
-  'store-keyboard-wireless': 68,
-  'store-stand-aluminum': 34,
-  'store-stationery-grid': 29,
-  'store-fountain-pen': 24,
-  'store-textbook-bundle': 78,
-  'store-commuter-bike': 285,
-  'store-desk-lamp': 36,
-  'store-insulated-flask': 22,
+  'store-crewneck-navy': 1299,
+  'store-hoodie-heather': 1499,
+  'store-tote-canvas': 449,
+  'store-headphones-anc': 3999,
+  'store-keyboard-wireless': 2799,
+  'store-stand-aluminum': 999,
+  'store-stationery-grid': 699,
+  'store-fountain-pen': 599,
+  'store-textbook-bundle': 1850,
+  'store-commuter-bike': 8999,
+  'store-desk-lamp': 1199,
+  'store-insulated-flask': 649,
 };
 
 const PROMO_CODES: Record<string, { rate: number; minSubtotal: number }> = {
-  CAMPUS10: { rate: 0.1, minSubtotal: 25 },
-  FINALS15: { rate: 0.15, minSubtotal: 60 },
+  CAMPUS10: { rate: 0.1, minSubtotal: 500 },
+  FINALS15: { rate: 0.15, minSubtotal: 1500 },
 };
 
 interface IntentItem {
@@ -121,7 +121,7 @@ function calculateTotals(
         ? STORE_PRICES[item.productId]
         : Number(item.price);
 
-    if (!Number.isFinite(authoritativePrice) || authoritativePrice <= 0 || authoritativePrice > 50000) {
+    if (!Number.isFinite(authoritativePrice) || authoritativePrice <= 0 || authoritativePrice > 500000) {
       throw new Error('Invalid item price.');
     }
 
@@ -139,8 +139,8 @@ function calculateTotals(
     appliedPromo = promoCode;
   }
 
-  const deliveryFee = fulfillmentMethod === 'delivery' ? (subtotal >= 75 ? 0 : 4.99) : 0;
-  const total = roundMoney(Math.max(0.01, subtotal - discount + deliveryFee));
+  const deliveryFee = fulfillmentMethod === 'delivery' ? (subtotal >= 1499 ? 0 : 49) : 0;
+  const total = roundMoney(Math.max(1, subtotal - discount + deliveryFee));
 
   return { subtotal, discount, deliveryFee, total, itemCount, appliedPromo };
 }
@@ -152,11 +152,12 @@ app.use(express.json({ limit: '128kb' }));
 app.get('/api/payments/status', (_req: Request, res: Response) => {
   res.json({
     gateway: HAS_STRIPE ? 'stripe' : 'test',
+    currency: 'INR',
     stripeConfigured: HAS_STRIPE,
-    supportedMethods: ['card', 'upi', 'cod'],
+    supportedMethods: ['upi', 'card', 'cod'],
     promoHints: [
-      { code: 'CAMPUS10', description: '10% off orders $25+' },
-      { code: 'FINALS15', description: '15% off orders $60+' },
+      { code: 'CAMPUS10', description: '10% off orders ₹500+' },
+      { code: 'FINALS15', description: '15% off orders ₹1,500+' },
     ],
   });
 });
@@ -316,7 +317,7 @@ app.post('/api/payments/confirm', async (req: Request, res: Response) => {
       if (HAS_STRIPE) {
         const params = new URLSearchParams({
           amount: String(Math.round(intent.total * 100)),
-          currency: 'usd',
+          currency: 'inr',
           'automatic_payment_methods[enabled]': 'true',
           description: `QuadMarket order ${intent.id}`,
         });

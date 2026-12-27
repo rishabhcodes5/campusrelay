@@ -37,10 +37,10 @@ export function RippleButton({
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
     const id = nextIdRef.current++;
-    setRipples((prev) => [...prev.slice(-3), { id, x, y }]);
+    setRipples((prev) => [...prev.slice(-2), { id, x, y }]);
     window.setTimeout(() => {
       setRipples((prev) => prev.filter((r) => r.id !== id));
-    }, 560);
+    }, 500);
     onClick?.(e);
   };
 
@@ -73,14 +73,13 @@ interface TiltStageProps {
   glare?: boolean;
 }
 
+// Restrained physical tilt + inner parallax object shift on pointer hover (no plastic glare)
 export function TiltStage({
   children,
   className = '',
-  maxTilt = 8,
-  glare = true,
+  maxTilt = 3.5,
 }: TiltStageProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
-  const glareRef = useRef<HTMLDivElement | null>(null);
   const [interacting, setInteracting] = useState(false);
 
   const handlePointerMove = (e: PointerEvent<HTMLDivElement>) => {
@@ -92,18 +91,13 @@ export function TiltStage({
     const py = (e.clientY - rect.top) / rect.height;
     const rotY = (px - 0.5) * maxTilt * 2;
     const rotX = (0.5 - py) * maxTilt * 2;
-    const shiftX = (px - 0.5) * 14;
-    const shiftY = (py - 0.5) * 10;
+    const shiftX = (px - 0.5) * 9;
+    const shiftY = (py - 0.5) * 7;
 
-    el.style.transform = `perspective(1000px) rotateX(${rotX.toFixed(2)}deg) rotateY(${rotY.toFixed(2)}deg) translate3d(0, -4px, 0)`;
+    el.style.transform = `perspective(1200px) rotateX(${rotX.toFixed(2)}deg) rotateY(${rotY.toFixed(2)}deg) translate3d(0, -3px, 0)`;
     el.style.setProperty('--obj-x', `${shiftX.toFixed(1)}px`);
     el.style.setProperty('--obj-y', `${shiftY.toFixed(1)}px`);
-    el.style.setProperty('--obj-scale', '1.045');
-
-    if (glare && glareRef.current) {
-      glareRef.current.style.opacity = '1';
-      glareRef.current.style.background = `radial-gradient(circle at ${(px * 100).toFixed(1)}% ${(py * 100).toFixed(1)}%, rgba(255,255,255,0.34) 0%, rgba(255,255,255,0) 58%)`;
-    }
+    el.style.setProperty('--obj-scale', '1.03');
   };
 
   const handlePointerEnter = () => setInteracting(true);
@@ -112,13 +106,10 @@ export function TiltStage({
     setInteracting(false);
     const el = stageRef.current;
     if (el) {
-      el.style.transform = 'perspective(1000px) rotateX(0deg) rotateY(0deg) translate3d(0, 0, 0)';
+      el.style.transform = 'perspective(1200px) rotateX(0deg) rotateY(0deg) translate3d(0, 0, 0)';
       el.style.setProperty('--obj-x', '0px');
       el.style.setProperty('--obj-y', '0px');
       el.style.setProperty('--obj-scale', '1');
-    }
-    if (glareRef.current) {
-      glareRef.current.style.opacity = '0';
     }
   };
 
@@ -128,22 +119,14 @@ export function TiltStage({
       onPointerEnter={handlePointerEnter}
       onPointerMove={handlePointerMove}
       onPointerLeave={handlePointerLeave}
-      data-interacting={interacting ? 'true' : 'false'}
       className={`relative ${className}`}
       style={{
         transition: interacting
-          ? 'transform 90ms ease-out, box-shadow 260ms cubic-bezier(0.16, 1, 0.3, 1)'
-          : 'transform 420ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 260ms cubic-bezier(0.16, 1, 0.3, 1)',
+          ? 'transform 110ms ease-out, box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1)'
+          : 'transform 380ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1)',
       }}
     >
       {children}
-      {glare && (
-        <div
-          ref={glareRef}
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 rounded-[inherit] opacity-0 transition-opacity duration-200"
-        />
-      )}
     </div>
   );
 }
@@ -179,18 +162,18 @@ function FlyingThumb({ item }: { item: FlyingItem }) {
         window.requestAnimationFrame(() => {
           const dx = item.targetX - item.startX;
           const dy = item.targetY - item.startY;
-          el.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(0.22) rotate(10deg)`;
-          el.style.opacity = '0.25';
+          el.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(0.22)`;
+          el.style.opacity = '0.2';
         });
       }}
-      className="fixed h-16 w-20 overflow-hidden rounded-lg border border-white/80 bg-[#FFFFFF] shadow-2xl"
+      className="fixed h-14 w-18 overflow-hidden rounded-md border border-[#DDD3C4] bg-[#FCF9F4] shadow-xl"
       style={{
-        left: `${item.startX - 40}px`,
-        top: `${item.startY - 32}px`,
+        left: `${item.startX - 36}px`,
+        top: `${item.startY - 28}px`,
         opacity: 1,
         transform: 'translate3d(0, 0, 0) scale(1)',
         transition:
-          'transform 540ms cubic-bezier(0.22, 1, 0.36, 1), opacity 540ms ease-in',
+          'transform 480ms cubic-bezier(0.22, 1, 0.36, 1), opacity 480ms ease-in',
       }}
     >
       <ProductMedia imageKey={item.imageKey} alt={item.title} className="h-full w-full" />

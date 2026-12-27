@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, Lock, Minus, Plus, Trash2, X } from 'lucide-react';
+import { CheckCircle2, Lock, MessageSquare, Minus, Plus, Trash2, X } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import { doc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType, parseFirestoreUserMessage } from '../lib/firebase';
 import { ProductMedia } from './ProductMedia';
-import { CAMPUS_PICKUP_SPOTS } from '../data/storeCatalog';
+import { DEFAULT_DEMO_PROFILE, DEMO_USER_ID } from '../data/demoMarketplace';
+import type { DemoOrderWithItems } from '../data/demoMarketplace';
 import {
   BLUEPRINT_LIMITS,
   formatPrice,
@@ -13,22 +14,42 @@ import {
 import type {
   CartEntry,
   FulfillmentMethod,
+  ImageKey,
   PaymentMethod,
   PaymentStatus,
   UserProfile,
 } from '../types/marketplace';
+
+interface OrderedSellerTarget {
+  listingId: string;
+  title: string;
+  price: number;
+  imageKey: ImageKey;
+  sellerId: string;
+  sellerName: string;
+}
 
 interface CartDrawerProps {
   open: boolean;
   onClose: () => void;
   items: CartEntry[];
   user: User | null;
+  isDemo?: boolean;
+  activeUserId?: string | null;
   profile: UserProfile | null;
   onSignIn: () => Promise<void>;
+  onEnterDemo?: (name: string, email: string) => void;
   onUpdateQty: (itemId: string, delta: number) => void;
   onRemoveItem: (itemId: string) => void;
   onClearCart: () => Promise<void>;
   onViewOrders: () => void;
+  onContactOrderSeller: (target: OrderedSellerTarget) => Promise<void>;
+  onEnsureOrderChats?: (targets: OrderedSellerTarget[]) => Promise<void>;
+  onPlaceDemoOrder?: (
+    orderWithItems: DemoOrderWithItems,
+    sellerTargets: OrderedSellerTarget[]
+  ) => void;
+  onOrderPlaced?: (sellerCount: number) => void;
 }
 
 interface GatewayStatus {
@@ -47,6 +68,7 @@ interface ConfirmedReceipt {
   fulfillmentMethod: FulfillmentMethod;
   campusAddress: string;
   itemCount: number;
+  sellers: OrderedSellerTarget[];
 }
 
 export function CartDrawer({
@@ -54,12 +76,19 @@ export function CartDrawer({
   onClose,
   items,
   user,
+  isDemo = false,
+  activeUserId,
   profile,
   onSignIn,
+  onEnterDemo,
   onUpdateQty,
   onRemoveItem,
   onClearCart,
   onViewOrders,
+  onContactOrderSeller,
+  onEnsureOrderChats,
+  onPlaceDemoOrder,
+  onOrderPlaced,
 }: CartDrawerProps) {
   const [step, setStep] = useState<'cart' | 'checkout' | 'confirmed'>('cart');
   const [gateway, setGateway] = useState<GatewayStatus>({
@@ -71,11 +100,9 @@ export function CartDrawer({
   const [appliedPromo, setAppliedPromo] = useState('');
   const [promoMessage, setPromoMessage] = useState('');
 
-  const [fulfillmentMethod, setFulfillmentMethod] = useState<FulfillmentMethod>('pickup');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('card');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('upi');
   const [buyerName, setBuyerName] = useState('');
   const [phone, setPhone] = useState('');
-  const [campusAddress, setCampusAddress] = useState(CAMPUS_PICKUP_SPOTS[0]);
 
   const [cardNumber, setCardNumber] = useState('');
   const [expiry, setExpiry] = useState('');
@@ -86,13 +113,15 @@ export function CartDrawer({
   const [error, setError] = useState('');
   const [receipt, setReceipt] = useState<ConfirmedReceipt | null>(null);
 
+  const isSignedIn = Boolean(user || isDemo);
+  const uid = user?.uid || activeUserId || (isDemo ? DEMO_USER_ID : '');
+  const fulfillmentMethod: FulfillmentMethod = 'pickup';
+  const campusAddress = 'Arrange in chat';
+
   useEffect(() => {
     if (!open) return;
     setBuyerName((prev) => prev || profile?.displayName || user?.displayName || '');
     setPhone((prev) => prev || profile?.phone || '');
-    if (profile?.dormAddress && fulfillmentMethod === 'delivery') {
-      setCampusAddress(profile.dormAddress);
-    }
 
     fetch('/api/payments/status')
       .then((res) => (res.ok ? res.json() : null))
@@ -105,9 +134,9 @@ export function CartDrawer({
         }
       })
       .catch(() => {
-        // Keep honest test-mode default if status endpoint is unreachable
+        // Keep test-mode default if status endpoint is unreachable
       });
-  }, [open, user, profile, fulfillmentMethod]);
+  }, [open, user, profile]);
 
   if (!open) return null;
 
@@ -116,37 +145,37 @@ export function CartDrawer({
   ) / 100;
 
   let discount = 0;
-  if (appliedPromo === 'CAMPUS10' && subtotal >= 25) {
+  if (appliedPromo === 'CAMPUS10' && subtotal >= 500) {
     discount = Math.round(subtotal * 0.1 * 100) / 100;
-  } else if (appliedPromo === 'FINALS15' && subtotal >= 60) {
+  } else if (appliedPromo === 'FINALS15' && subtotal >= 1500) {
     discount = Math.round(subtotal * 0.15 * 100) / 100;
   }
 
-  const deliveryFee = fulfillmentMethod === 'delivery' ? (subtotal >= 75 ? 0 : 4.99) : 0;
-  const total = Math.round(Math.max(0, subtotal - discount + deliveryFee) * 100) / 100;
+  const deliveryFee = 0;
+  const total = Math.round(Math.max(0, subtotal - discount) * 100) / 100;
 
   const handleApplyPromo = () => {
     const code = promoInput.trim().toUpperCase();
     if (code === 'CAMPUS10') {
-      if (subtotal < 25) {
-        setPromoMessage('CAMPUS10 requires a $25 minimum subtotal.');
+      if (subtotal < 500) {
+        setPromoMessage('CAMPUS10 works on orders of ₹500 or more.');
         return;
       }
       setAppliedPromo('CAMPUS10');
       setPromoMessage('10% student discount applied.');
     } else if (code === 'FINALS15') {
-      if (subtotal < 60) {
-        setPromoMessage('FINALS15 requires a $60 minimum subtotal.');
+      if (subtotal < 1500) {
+        setPromoMessage('FINALS15 works on orders of ₹1,500 or more.');
         return;
       }
       setAppliedPromo('FINALS15');
-      setPromoMessage('15% finals discount applied.');
+      setPromoMessage('15% exam-week discount applied.');
     } else if (!code) {
       setAppliedPromo('');
       setPromoMessage('');
     } else {
       setAppliedPromo('');
-      setPromoMessage('Code not recognized. Try CAMPUS10 or FINALS15.');
+      setPromoMessage('That code didn’t work. Try CAMPUS10 or FINALS15.');
     }
   };
 
@@ -165,36 +194,121 @@ export function CartDrawer({
     e.preventDefault();
     setError('');
 
-    if (!user) {
+    if (!isSignedIn) {
       await onSignIn();
       return;
     }
 
     const cleanName = buyerName.trim().slice(0, BLUEPRINT_LIMITS.maxDisplayName);
     const cleanPhone = phone.trim().slice(0, BLUEPRINT_LIMITS.maxPhone);
-    const cleanAddress = campusAddress.trim().slice(0, BLUEPRINT_LIMITS.maxAddress);
+    const cleanAddress = campusAddress;
 
     if (cleanName.length < 2) {
-      setError('Enter your full name for order pickup verification.');
+      setError('Please enter your name for your order receipt.');
       return;
     }
     if (cleanPhone.length < 6) {
-      setError('Enter a valid phone number so we can notify you when ready.');
+      setError('Please enter a private contact number for your receipt.');
       return;
     }
-    if (cleanAddress.length < 2) {
-      setError('Select a campus pickup point or enter your dorm address.');
+
+    // Prevent ordering own listing
+    if (items.some((item) => item.sellerId === uid)) {
+      setError('Remove your own listing from the bag before checking out.');
+      return;
+    }
+
+    // Local Demo Account order flow (zero Firestore auth errors, realistic receipt + chat)
+    if (isDemo) {
+      const orderId = `ord_demo_${Date.now().toString().slice(-5)}`;
+      const paymentReference =
+        paymentMethod === 'cod'
+          ? `COD-QM${Math.random().toString(36).slice(2, 7).toUpperCase()}`
+          : paymentMethod === 'upi'
+          ? `UPI-QM${Math.random().toString(36).slice(2, 7).toUpperCase()}`
+          : `CRD-QM${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+      const paymentStatus: PaymentStatus =
+        paymentMethod === 'cod' ? 'pending_pickup' : 'verified_test';
+      const itemCount = items.reduce((s, i) => s + i.quantity, 0);
+
+      const sellerTargets: OrderedSellerTarget[] = items
+        .filter((i) => i.sellerId && i.sellerId !== uid)
+        .map((i) => ({
+          listingId: i.productId,
+          title: i.title,
+          price: i.price,
+          imageKey: i.imageKey,
+          sellerId: i.sellerId,
+          sellerName: i.sellerName,
+        }));
+
+      const orderWithItems: DemoOrderWithItems = {
+        order: {
+          id: orderId,
+          buyerId: uid,
+          buyerName: cleanName,
+          fulfillmentMethod,
+          campusAddress: cleanAddress,
+          phone: cleanPhone,
+          paymentMethod,
+          paymentStatus,
+          paymentReference,
+          promoCode: appliedPromo,
+          subtotal,
+          discount,
+          deliveryFee,
+          total,
+          itemCount,
+          status: 'confirmed',
+          dateLabel: 'Today',
+        },
+        items: items.map((i, idx) => ({
+          id: `dline_${Date.now()}_${idx}`,
+          productId: i.productId,
+          source: i.source,
+          title: i.title,
+          category: i.category,
+          price: i.price,
+          quantity: i.quantity,
+          variant: i.variant,
+          imageKey: i.imageKey,
+          sellerId: i.sellerId,
+          sellerName: i.sellerName,
+        })),
+      };
+
+      onPlaceDemoOrder?.(orderWithItems, sellerTargets);
+      setReceipt({
+        orderId,
+        paymentReference,
+        paymentStatus,
+        total,
+        subtotal,
+        discount,
+        deliveryFee,
+        fulfillmentMethod,
+        campusAddress: cleanAddress,
+        itemCount,
+        sellers: sellerTargets,
+      });
+      setCardNumber('');
+      setExpiry('');
+      setCvc('');
+      setUpiId('');
+      await onClearCart();
+      onOrderPlaced?.(sellerTargets.length);
+      setStep('confirmed');
       return;
     }
 
     setSubmitting(true);
     try {
-      const idempotencyKey = `qm_${sanitizeIdSegment(user.uid)}_${Date.now()}`;
+      const idempotencyKey = `qm_${sanitizeIdSegment(uid)}_${Date.now()}`;
       const intentRes = await fetch('/api/payments/create-intent', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          buyerId: user.uid,
+          buyerId: uid,
           items: items.map((i) => ({
             productId: i.productId,
             source: i.source,
@@ -215,7 +329,7 @@ export function CartDrawer({
         signature: string;
       };
       if (!intentRes.ok) {
-        throw new Error(intentData.error || 'Could not start checkout session.');
+        throw new Error(intentData.error || 'Could not start checkout.');
       }
 
       const confirmRes = await fetch('/api/payments/confirm', {
@@ -224,7 +338,7 @@ export function CartDrawer({
         body: JSON.stringify({
           intentId: intentData.intentId,
           signature: intentData.signature,
-          buyerId: user.uid,
+          buyerId: uid,
           cardNumber,
           expiry,
           cvc,
@@ -245,7 +359,7 @@ export function CartDrawer({
         appliedPromo: string;
       };
       if (!confirmRes.ok || !confirmData.verified) {
-        throw new Error(confirmData.error || 'Payment verification failed.');
+        throw new Error(confirmData.error || 'Payment could not be confirmed.');
       }
 
       const orderId = `ord_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -254,7 +368,7 @@ export function CartDrawer({
 
       batch.set(orderRef, {
         id: orderId,
-        buyerId: user.uid,
+        buyerId: uid,
         buyerName: cleanName,
         fulfillmentMethod,
         campusAddress: cleanAddress,
@@ -273,12 +387,15 @@ export function CartDrawer({
         updatedAt: serverTimestamp(),
       });
 
+      const sellerTargets: OrderedSellerTarget[] = [];
+
       items.forEach((item, idx) => {
-        const lineId = `line_${idx + 1}_${sanitizeIdSegment(item.productId).slice(0, 20)}`;
+        const safeProductId = sanitizeIdSegment(item.productId);
+        const lineId = `line_${idx + 1}_${safeProductId.slice(0, 20)}`;
         const lineRef = doc(db, 'orders', orderId, 'items', lineId);
         batch.set(lineRef, {
           id: lineId,
-          productId: sanitizeIdSegment(item.productId),
+          productId: safeProductId,
           source: item.source,
           title: item.title.slice(0, BLUEPRINT_LIMITS.maxTitle),
           category: item.category,
@@ -286,7 +403,45 @@ export function CartDrawer({
           quantity: item.quantity,
           variant: (item.variant || '').slice(0, BLUEPRINT_LIMITS.maxVariant),
           imageKey: item.imageKey,
+          sellerId: item.sellerId,
+          sellerName: item.sellerName.slice(0, BLUEPRINT_LIMITS.maxDisplayName),
         });
+
+        // Create atomic seller notification (strictly NO phone number, NO email, NO hostel room)
+        const isSampleListing = safeProductId.startsWith('sample-');
+        if (item.source === 'resale' && item.sellerId && item.sellerId !== uid && !isSampleListing) {
+          const notifId = `ntf_${Date.now()}_${idx + 1}_${Math.random().toString(36).slice(2, 6)}`;
+          const lineTotal = Math.round(item.price * item.quantity * 100) / 100;
+          const notifMessage = `${cleanName} ordered your ${item.title} (${formatPrice(lineTotal)}). Open chat to decide where to meet on campus.`.slice(
+            0,
+            300
+          );
+
+          batch.set(doc(db, 'notifications', notifId), {
+            id: notifId,
+            recipientId: item.sellerId,
+            senderId: uid,
+            senderName: cleanName,
+            type: 'new_order',
+            orderId,
+            listingId: safeProductId,
+            listingTitle: item.title.slice(0, BLUEPRINT_LIMITS.maxTitle),
+            listingImageKey: item.imageKey,
+            amount: lineTotal,
+            message: notifMessage,
+            read: false,
+            createdAt: serverTimestamp(),
+          });
+
+          sellerTargets.push({
+            listingId: safeProductId,
+            title: item.title,
+            price: item.price,
+            imageKey: item.imageKey,
+            sellerId: item.sellerId,
+            sellerName: item.sellerName,
+          });
+        }
       });
 
       try {
@@ -306,19 +461,24 @@ export function CartDrawer({
         fulfillmentMethod,
         campusAddress: cleanAddress,
         itemCount: confirmData.itemCount,
+        sellers: sellerTargets,
       });
 
       setCardNumber('');
       setExpiry('');
       setCvc('');
       setUpiId('');
+      if (sellerTargets.length > 0 && onEnsureOrderChats) {
+        void onEnsureOrderChats(sellerTargets);
+      }
       await onClearCart();
+      onOrderPlaced?.(sellerTargets.length);
       setStep('confirmed');
     } catch (err) {
       if (err instanceof Error && err.message.startsWith('{')) {
         setError(parseFirestoreUserMessage(err));
       } else {
-        setError(err instanceof Error ? err.message : 'Unable to complete checkout.');
+        setError(err instanceof Error ? err.message : 'Unable to finish checkout.');
       }
     } finally {
       setSubmitting(false);
@@ -333,82 +493,86 @@ export function CartDrawer({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-[#14181F]/40 backdrop-blur-[2px]">
+    <div className="fixed inset-0 z-50 flex justify-end bg-[#2B241E]/40 backdrop-blur-[2px]">
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Shopping bag and checkout"
-        className="animate-drawer-in flex h-full w-full max-w-md flex-col bg-[#FFFFFF] shadow-[-20px_0_60px_-15px_rgba(20,24,31,0.3)]"
+        className="animate-drawer-in flex h-full w-full max-w-md flex-col bg-[#FCF9F4] shadow-[-20px_0_50px_-15px_rgba(43,36,30,0.28)]"
       >
-        <div className="flex items-center justify-between border-b border-[#E2E2DC] px-6 py-4">
-          <h2 className="font-display text-lg font-semibold text-[#14181F]">
+        <div className="flex items-center justify-between border-b border-[#DDD3C4] px-4 py-4 sm:px-6">
+          <h2 className="font-display text-lg font-semibold text-[#2B241E]">
             {step === 'cart'
-              ? `Your Bag (${items.reduce((s, i) => s + i.quantity, 0)})`
+              ? `Your bag (${items.reduce((s, i) => s + i.quantity, 0)})`
               : step === 'checkout'
-              ? 'Secure Checkout'
-              : 'Order Confirmed'}
+              ? 'Checkout'
+              : 'Order placed'}
           </h2>
           <button
             type="button"
             aria-label="Close bag"
             onClick={resetAndClose}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-md text-[#59616B] hover:bg-[#ECECE8] hover:text-[#14181F]"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-md text-[#65594E] hover:bg-[#ECE4D7] hover:text-[#2B241E]"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-6 py-5">
+        <div className="flex-1 overflow-y-auto px-4 py-5 sm:px-6">
           {step === 'cart' && (
             <>
               {items.length === 0 ? (
                 <div className="flex h-full flex-col items-center justify-center py-20 text-center">
-                  <p className="font-display text-lg font-semibold text-[#14181F]">
+                  <p className="font-display text-lg font-semibold text-[#2B241E]">
                     Your bag is empty
                   </p>
-                  <p className="mt-2 max-w-xs text-sm text-[#59616B]">
-                    Browse campus essentials or used student textbooks, stationery, and bicycles to add items here.
+                  <p className="mt-2 max-w-xs text-sm text-[#65594E]">
+                    Add pre-owned campus essentials listed by fellow students.
                   </p>
                   <button
                     type="button"
                     onClick={resetAndClose}
-                    className="mt-6 rounded-lg bg-[#1B3B5F] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#132C47]"
+                    className="btn-kinetic mt-6 min-h-[42px] rounded-lg bg-[#2F4A3A] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#23382C]"
                   >
-                    Continue Shopping
+                    Browse Shop
                   </button>
                 </div>
               ) : (
-                <div className="divide-y divide-[#ECECE8]">
+                <div className="divide-y divide-[#ECE4D7]">
                   {items.map((item) => (
                     <div key={item.id} className="flex gap-4 py-4">
-                      <div className="h-20 w-24 shrink-0 overflow-hidden bg-[#ECECE8]">
-                        <ProductMedia imageKey={item.imageKey} alt={item.title} className="h-full w-full" />
+                      <div className="h-20 w-24 shrink-0 overflow-hidden rounded-md bg-[#ECE4D7]">
+                        <ProductMedia
+                          imageKey={item.imageKey}
+                          imageUrl={item.imageUrl}
+                          alt={item.title}
+                          className="h-full w-full"
+                        />
                       </div>
-                      <div className="flex flex-1 flex-col min-w-0">
+                      <div className="flex min-w-0 flex-1 flex-col">
                         <div className="flex items-start justify-between gap-2">
-                          <h3 className="text-sm font-semibold text-[#14181F] line-clamp-1">
+                          <h3 className="line-clamp-1 text-sm font-semibold text-[#2B241E]">
                             {item.title}
                           </h3>
                           <button
                             type="button"
                             aria-label={`Remove ${item.title}`}
                             onClick={() => onRemoveItem(item.id)}
-                            className="text-[#78808A] hover:text-[#991B1B]"
+                            className="text-[#86786A] hover:text-[#8E352E]"
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>
                         </div>
-                        <p className="mt-0.5 text-xs text-[#78808A]">
-                          {item.source === 'store' ? 'Campus Store' : 'Student Resale'}
-                          {item.variant ? ` · ${item.variant}` : ''}
+                        <p className="mt-0.5 text-xs text-[#86786A]">
+                          Seller: {item.sellerName}
                         </p>
                         <div className="mt-auto flex items-center justify-between pt-2">
-                          <div className="inline-flex items-center border border-[#E2E2DC]">
+                          <div className="inline-flex items-center rounded border border-[#DDD3C4]">
                             <button
                               type="button"
                               aria-label="Decrease quantity"
                               onClick={() => onUpdateQty(item.id, -1)}
-                              className="inline-flex h-7 w-7 items-center justify-center text-[#14181F] hover:bg-[#ECECE8]"
+                              className="inline-flex h-7 w-7 items-center justify-center text-[#2B241E] hover:bg-[#ECE4D7]"
                             >
                               <Minus className="h-3 w-3" />
                             </button>
@@ -420,12 +584,12 @@ export function CartDrawer({
                               aria-label="Increase quantity"
                               disabled={item.source === 'resale' && item.quantity >= 1}
                               onClick={() => onUpdateQty(item.id, 1)}
-                              className="inline-flex h-7 w-7 items-center justify-center text-[#14181F] hover:bg-[#ECECE8] disabled:opacity-40"
+                              className="inline-flex h-7 w-7 items-center justify-center text-[#2B241E] hover:bg-[#ECE4D7] disabled:opacity-40"
                             >
                               <Plus className="h-3 w-3" />
                             </button>
                           </div>
-                          <span className="font-mono text-sm font-semibold tabular-nums text-[#14181F]">
+                          <span className="font-mono text-sm font-semibold tabular-nums text-[#2B241E]">
                             {formatPrice(item.price * item.quantity)}
                           </span>
                         </div>
@@ -434,8 +598,8 @@ export function CartDrawer({
                   ))}
 
                   <div className="pt-5">
-                    <label htmlFor="promo-code" className="text-xs font-medium text-[#59616B]">
-                      Student promo code (CAMPUS10 or FINALS15)
+                    <label htmlFor="promo-code" className="text-xs font-medium text-[#65594E]">
+                      Got a code? Try CAMPUS10 or FINALS15
                     </label>
                     <div className="mt-2 flex gap-2">
                       <input
@@ -444,18 +608,18 @@ export function CartDrawer({
                         value={promoInput}
                         onChange={(e) => setPromoInput(e.target.value)}
                         placeholder="Enter code"
-                        className="flex-1 rounded-md border border-[#E2E2DC] px-3 py-2 text-sm text-[#14181F] uppercase"
+                        className="flex-1 rounded-md border border-[#DDD3C4] px-3 py-2 text-sm text-[#2B241E] uppercase"
                       />
                       <button
                         type="button"
                         onClick={handleApplyPromo}
-                        className="rounded-md border border-[#1B3B5F] px-4 py-2 text-xs font-medium text-[#1B3B5F] hover:bg-[#EEF2F6]"
+                        className="btn-ghost-kinetic rounded-md border border-[#2F4A3A] px-4 py-2 text-xs font-medium text-[#2F4A3A] hover:bg-[#E9EFEA]"
                       >
                         Apply
                       </button>
                     </div>
                     {promoMessage && (
-                      <p className="mt-1.5 text-xs text-[#59616B]">{promoMessage}</p>
+                      <p className="mt-1.5 text-xs text-[#65594E]">{promoMessage}</p>
                     )}
                   </div>
                 </div>
@@ -465,62 +629,51 @@ export function CartDrawer({
 
           {step === 'checkout' && (
             <form id="checkout-form" onSubmit={handleCheckoutSubmit} className="space-y-5">
-              {!user && (
-                <div className="border border-[#E2E2DC] bg-[#F6F6F3] p-4">
-                  <p className="text-sm font-medium text-[#14181F]">
+              {!isSignedIn && (
+                <div className="rounded-lg border border-[#DDD3C4] bg-[#F4EFE6] p-4">
+                  <p className="text-sm font-medium text-[#2B241E]">
                     Sign in to place your order
                   </p>
-                  <p className="mt-1 text-xs text-[#59616B]">
-                    Your receipt and pickup details are saved to your student account.
+                  <p className="mt-1 text-xs text-[#65594E]">
+                    We notify the seller right away and open a private chat so you can decide where to meet.
                   </p>
-                  <button
-                    type="button"
-                    onClick={onSignIn}
-                    className="mt-3 rounded-md bg-[#1B3B5F] px-4 py-2 text-xs font-medium text-white hover:bg-[#132C47]"
-                  >
-                    Sign in with Google
-                  </button>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={onSignIn}
+                      className="btn-kinetic rounded-md bg-[#2F4A3A] px-4 py-2 text-xs font-medium text-white hover:bg-[#23382C]"
+                    >
+                      Sign in with Google
+                    </button>
+                    {onEnterDemo && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onEnterDemo(
+                            DEFAULT_DEMO_PROFILE.displayName,
+                            DEFAULT_DEMO_PROFILE.campusEmail
+                          )
+                        }
+                        className="btn-ghost-kinetic rounded-md border border-[#2F4A3A] bg-[#FCF9F4] px-4 py-2 text-xs font-medium text-[#2F4A3A] hover:bg-[#E9EFEA]"
+                      >
+                        Try Demo Account
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
 
-              <div>
-                <p className="text-xs font-medium text-[#14181F]">Fulfillment</p>
-                <div className="mt-2 grid grid-cols-2 gap-1 rounded-lg bg-[#ECECE8] p-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFulfillmentMethod('pickup');
-                      setCampusAddress(CAMPUS_PICKUP_SPOTS[0]);
-                    }}
-                    className={`rounded-md py-2 text-xs font-medium transition-colors ${
-                      fulfillmentMethod === 'pickup'
-                        ? 'bg-[#FFFFFF] text-[#14181F] shadow-sm'
-                        : 'text-[#59616B]'
-                    }`}
-                  >
-                    Campus Pickup ($0)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFulfillmentMethod('delivery');
-                      setCampusAddress(profile?.dormAddress || '');
-                    }}
-                    className={`rounded-md py-2 text-xs font-medium transition-colors ${
-                      fulfillmentMethod === 'delivery'
-                        ? 'bg-[#FFFFFF] text-[#14181F] shadow-sm'
-                        : 'text-[#59616B]'
-                    }`}
-                  >
-                    Dorm Delivery ({subtotal >= 75 ? 'Free' : '$4.99'})
-                  </button>
-                </div>
+              <div className="flex items-start gap-2 rounded-lg border border-[#DDD3C4] bg-[#F4EFE6] p-3.5 text-xs leading-relaxed text-[#65594E]">
+                <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#2F4A3A]" />
+                <span>
+                  Your phone number stays strictly private. After ordering, you and the seller decide the meetup time and spot directly inside chat.
+                </span>
               </div>
 
               <div className="space-y-3">
                 <div>
-                  <label htmlFor="buyer-name" className="text-xs font-medium text-[#59616B]">
-                    Full name
+                  <label htmlFor="buyer-name" className="text-xs font-medium text-[#65594E]">
+                    Your name (shown to seller)
                   </label>
                   <input
                     id="buyer-name"
@@ -528,13 +681,13 @@ export function CartDrawer({
                     maxLength={BLUEPRINT_LIMITS.maxDisplayName}
                     value={buyerName}
                     onChange={(e) => setBuyerName(e.target.value)}
-                    placeholder="Maya Patel"
-                    className="mt-1 w-full rounded-md border border-[#E2E2DC] px-3 py-2 text-sm text-[#14181F]"
+                    placeholder="Riya Mehta"
+                    className="mt-1 w-full rounded-md border border-[#DDD3C4] px-3 py-2.5 text-sm text-[#2B241E]"
                   />
                 </div>
                 <div>
-                  <label htmlFor="buyer-phone" className="text-xs font-medium text-[#59616B]">
-                    Phone number
+                  <label htmlFor="buyer-phone" className="text-xs font-medium text-[#65594E]">
+                    Phone number (kept private on your receipt)
                   </label>
                   <input
                     id="buyer-phone"
@@ -542,68 +695,53 @@ export function CartDrawer({
                     maxLength={BLUEPRINT_LIMITS.maxPhone}
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
-                    placeholder="+1 555 204 8810"
-                    className="mt-1 w-full rounded-md border border-[#E2E2DC] px-3 py-2 text-sm text-[#14181F]"
+                    placeholder="+91 98765 43210"
+                    className="mt-1 w-full rounded-md border border-[#DDD3C4] px-3 py-2.5 text-sm text-[#2B241E]"
                   />
-                </div>
-                <div>
-                  <label htmlFor="campus-addr" className="text-xs font-medium text-[#59616B]">
-                    {fulfillmentMethod === 'pickup'
-                      ? 'Pickup spot'
-                      : 'Dorm hall & room number'}
-                  </label>
-                  {fulfillmentMethod === 'pickup' ? (
-                    <select
-                      id="campus-addr"
-                      value={campusAddress}
-                      onChange={(e) => setCampusAddress(e.target.value)}
-                      className="mt-1 w-full rounded-md border border-[#E2E2DC] bg-[#FFFFFF] px-3 py-2 text-sm text-[#14181F]"
-                    >
-                      {CAMPUS_PICKUP_SPOTS.map((spot) => (
-                        <option key={spot} value={spot}>
-                          {spot}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <input
-                      id="campus-addr"
-                      required
-                      maxLength={BLUEPRINT_LIMITS.maxAddress}
-                      value={campusAddress}
-                      onChange={(e) => setCampusAddress(e.target.value)}
-                      placeholder="North Hall, Room 314"
-                      className="mt-1 w-full rounded-md border border-[#E2E2DC] px-3 py-2 text-sm text-[#14181F]"
-                    />
-                  )}
                 </div>
               </div>
 
-              <div className="border-t border-[#E2E2DC] pt-4">
+              <div className="border-t border-[#DDD3C4] pt-4">
                 <div className="flex items-center justify-between">
-                  <p className="text-xs font-medium text-[#14181F]">Payment method</p>
-                  <span className="inline-flex items-center gap-1 text-[11px] text-[#59616B]">
+                  <p className="text-xs font-medium text-[#2B241E]">Payment method</p>
+                  <span className="inline-flex items-center gap-1 text-[11px] text-[#65594E]">
                     <Lock className="h-3 w-3" />
-                    {gateway.stripeConfigured ? 'Stripe Secure' : 'Verified Test Mode'}
+                    {gateway.stripeConfigured ? 'Stripe Secure' : 'Test Mode (INR)'}
                   </span>
                 </div>
 
-                <div className="mt-2 grid grid-cols-3 gap-1 rounded-lg bg-[#ECECE8] p-1">
-                  {(['card', 'upi', 'cod'] as PaymentMethod[]).map((method) => (
+                <div className="mt-2 grid grid-cols-3 gap-1 rounded-lg bg-[#ECE4D7] p-1">
+                  {(['upi', 'card', 'cod'] as PaymentMethod[]).map((method) => (
                     <button
                       key={method}
                       type="button"
                       onClick={() => setPaymentMethod(method)}
                       className={`rounded-md py-2 text-xs font-medium transition-colors ${
                         paymentMethod === method
-                          ? 'bg-[#FFFFFF] text-[#14181F] shadow-sm'
-                          : 'text-[#59616B]'
+                          ? 'bg-[#FCF9F4] text-[#2B241E] shadow-sm'
+                          : 'text-[#65594E]'
                       }`}
                     >
-                      {method === 'card' ? 'Card' : method === 'upi' ? 'UPI' : 'On Pickup'}
+                      {method === 'upi' ? 'UPI' : method === 'card' ? 'Card' : 'Pay at meetup'}
                     </button>
                   ))}
                 </div>
+
+                {paymentMethod === 'upi' && (
+                  <div className="mt-3 space-y-2">
+                    <input
+                      aria-label="UPI ID"
+                      required
+                      value={upiId}
+                      onChange={(e) => setUpiId(e.target.value)}
+                      placeholder="yourname@okaxis"
+                      className="w-full rounded-md border border-[#DDD3C4] px-3 py-2 text-sm text-[#2B241E]"
+                    />
+                    <p className="text-[11px] text-[#86786A]">
+                      Running in test mode right now — no money is deducted from your bank.
+                    </p>
+                  </div>
+                )}
 
                 {paymentMethod === 'card' && (
                   <div className="mt-3 space-y-3">
@@ -614,7 +752,7 @@ export function CartDrawer({
                       value={cardNumber}
                       onChange={(e) => setCardNumber(formatCardInput(e.target.value))}
                       placeholder="4242 4242 4242 4242"
-                      className="w-full rounded-md border border-[#E2E2DC] px-3 py-2 font-mono text-sm text-[#14181F]"
+                      className="w-full rounded-md border border-[#DDD3C4] px-3 py-2 font-mono text-sm text-[#2B241E]"
                     />
                     <div className="grid grid-cols-2 gap-3">
                       <input
@@ -624,7 +762,7 @@ export function CartDrawer({
                         value={expiry}
                         onChange={(e) => setExpiry(formatExpiryInput(e.target.value))}
                         placeholder="MM/YY"
-                        className="w-full rounded-md border border-[#E2E2DC] px-3 py-2 font-mono text-sm text-[#14181F]"
+                        className="w-full rounded-md border border-[#DDD3C4] px-3 py-2 font-mono text-sm text-[#2B241E]"
                       />
                       <input
                         aria-label="CVC security code"
@@ -633,43 +771,27 @@ export function CartDrawer({
                         maxLength={4}
                         value={cvc}
                         onChange={(e) => setCvc(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                        placeholder="CVC"
-                        className="w-full rounded-md border border-[#E2E2DC] px-3 py-2 font-mono text-sm text-[#14181F]"
+                        placeholder="CVV"
+                        className="w-full rounded-md border border-[#DDD3C4] px-3 py-2 font-mono text-sm text-[#2B241E]"
                       />
                     </div>
                     {!gateway.stripeConfigured && (
-                      <p className="text-[11px] leading-relaxed text-[#78808A]">
-                        Test mode is active — no real card is charged. Enter any valid test card such as 4242 4242 4242 4242; the server validates and signs the payment session.
+                      <p className="text-[11px] leading-relaxed text-[#86786A]">
+                        Test mode is active — no real card is charged. Try 4242 4242 4242 4242 to test the flow.
                       </p>
                     )}
                   </div>
                 )}
 
-                {paymentMethod === 'upi' && (
-                  <div className="mt-3 space-y-2">
-                    <input
-                      aria-label="UPI ID"
-                      required
-                      value={upiId}
-                      onChange={(e) => setUpiId(e.target.value)}
-                      placeholder="student@campusbank"
-                      className="w-full rounded-md border border-[#E2E2DC] px-3 py-2 text-sm text-[#14181F]"
-                    />
-                    <p className="text-[11px] text-[#78808A]">
-                      Verified server-side in test mode without charging your account.
-                    </p>
-                  </div>
-                )}
-
                 {paymentMethod === 'cod' && (
-                  <p className="mt-3 text-xs leading-relaxed text-[#59616B]">
-                    Pay by cash or instant transfer when inspecting your items at {campusAddress || 'your campus pickup spot'}.
+                  <p className="mt-3 text-xs leading-relaxed text-[#65594E]">
+                    Pay cash or UPI after inspecting the item in person at your agreed campus meetup spot.
                   </p>
                 )}
               </div>
 
               {error && (
-                <p className="border border-[#991B1B]/30 bg-[#991B1B]/5 px-3 py-2 text-xs text-[#991B1B]">
+                <p className="rounded border border-[#8E352E]/30 bg-[#8E352E]/5 px-3 py-2 text-xs text-[#8E352E]">
                   {error}
                 </p>
               )}
@@ -678,64 +800,71 @@ export function CartDrawer({
 
           {step === 'confirmed' && receipt && (
             <div className="py-4">
-              <CheckCircle2 className="h-10 w-10 text-[#166534]" />
-              <h3 className="mt-4 font-display text-2xl font-bold text-[#14181F]">
-                Order placed successfully
+              <CheckCircle2 className="h-10 w-10 text-[#2B5B3F]" />
+              <h3 className="mt-4 font-display text-2xl font-semibold text-[#2B241E]">
+                Order placed & seller notified.
               </h3>
-              <p className="mt-2 text-sm text-[#59616B]">
-                Your receipt is saved in your Account order history.
+              <p className="mt-2 text-sm text-[#65594E]">
+                The seller has received an alert in their Account. Message them right in chat to decide where and when to meet for the exchange.
               </p>
 
-              <dl className="mt-6 space-y-2.5 border-y border-[#E2E2DC] py-4 text-sm">
+              <dl className="mt-6 space-y-2.5 border-y border-[#DDD3C4] py-4 text-sm">
                 <div className="flex justify-between">
-                  <dt className="text-[#59616B]">Order ID</dt>
-                  <dd className="font-mono text-xs text-[#14181F]">{receipt.orderId}</dd>
+                  <dt className="text-[#65594E]">Order ID</dt>
+                  <dd className="font-mono text-xs text-[#2B241E]">{receipt.orderId}</dd>
                 </div>
                 <div className="flex justify-between">
-                  <dt className="text-[#59616B]">Payment ref</dt>
-                  <dd className="font-mono text-xs text-[#14181F]">{receipt.paymentReference}</dd>
+                  <dt className="text-[#65594E]">Payment ref</dt>
+                  <dd className="font-mono text-xs text-[#2B241E]">{receipt.paymentReference}</dd>
                 </div>
                 <div className="flex justify-between">
-                  <dt className="text-[#59616B]">Status</dt>
-                  <dd className="text-xs font-medium text-[#166534]">
+                  <dt className="text-[#65594E]">Status</dt>
+                  <dd className="text-xs font-medium text-[#2B5B3F]">
                     {receipt.paymentStatus === 'verified_stripe'
                       ? 'Paid via Stripe'
                       : receipt.paymentStatus === 'verified_test'
-                      ? 'Verified (Test Mode)'
-                      : 'Pay on Pickup'}
+                      ? 'Confirmed (Test Mode)'
+                      : 'Pay at meetup'}
                   </dd>
                 </div>
-                <div className="flex justify-between">
-                  <dt className="text-[#59616B]">
-                    {receipt.fulfillmentMethod === 'pickup' ? 'Pickup spot' : 'Delivery to'}
-                  </dt>
-                  <dd className="text-right text-[#14181F]">{receipt.campusAddress}</dd>
-                </div>
-                <div className="flex justify-between pt-2 border-t border-[#ECECE8] font-semibold">
-                  <dt className="text-[#14181F]">Total ({receipt.itemCount} items)</dt>
-                  <dd className="font-mono tabular-nums text-[#14181F]">
+                <div className="flex justify-between border-t border-[#ECE4D7] pt-2 font-semibold">
+                  <dt className="text-[#2B241E]">Total ({receipt.itemCount} items)</dt>
+                  <dd className="font-mono tabular-nums text-[#2B241E]">
                     {formatPrice(receipt.total)}
                   </dd>
                 </div>
               </dl>
 
-              <div className="mt-6 flex flex-col gap-2.5">
+              {receipt.sellers.length > 0 && (
+                <div className="mt-5 space-y-2">
+                  <p className="text-xs font-semibold text-[#2B241E]">Arrange campus meetup</p>
+                  {receipt.sellers.map((target) => (
+                    <button
+                      key={`${target.listingId}-${target.sellerId}`}
+                      type="button"
+                      onClick={() => {
+                        resetAndClose();
+                        void onContactOrderSeller(target);
+                      }}
+                      className="btn-kinetic flex w-full items-center justify-center gap-2 rounded-lg bg-[#2F4A3A] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#23382C]"
+                    >
+                      <MessageSquare className="h-4 w-4" />
+                      Chat with {target.sellerName} ({target.title})
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div className="mt-4 flex flex-col gap-2">
                 <button
                   type="button"
                   onClick={() => {
                     resetAndClose();
                     onViewOrders();
                   }}
-                  className="w-full rounded-lg bg-[#1B3B5F] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#132C47]"
+                  className="btn-ghost-kinetic w-full rounded-lg border border-[#DDD3C4] px-4 py-2.5 text-sm font-medium text-[#2B241E] hover:border-[#2F4A3A]"
                 >
-                  View Order History
-                </button>
-                <button
-                  type="button"
-                  onClick={resetAndClose}
-                  className="w-full rounded-lg border border-[#E2E2DC] px-4 py-2.5 text-sm font-medium text-[#14181F] hover:border-[#1B3B5F]"
-                >
-                  Back to Store
+                  See my orders
                 </button>
               </div>
             </div>
@@ -743,25 +872,23 @@ export function CartDrawer({
         </div>
 
         {step !== 'confirmed' && items.length > 0 && (
-          <div className="border-t border-[#E2E2DC] bg-[#F6F6F3] px-6 py-4">
+          <div className="border-t border-[#DDD3C4] bg-[#F4EFE6] px-4 py-4 sm:px-6">
             <dl className="space-y-1.5 text-sm">
-              <div className="flex justify-between text-[#59616B]">
+              <div className="flex justify-between text-[#65594E]">
                 <dt>Subtotal</dt>
                 <dd className="font-mono tabular-nums">{formatPrice(subtotal)}</dd>
               </div>
               {discount > 0 && (
-                <div className="flex justify-between text-[#166534]">
+                <div className="flex justify-between text-[#2B5B3F]">
                   <dt>Discount ({appliedPromo})</dt>
                   <dd className="font-mono tabular-nums">-{formatPrice(discount)}</dd>
                 </div>
               )}
-              <div className="flex justify-between text-[#59616B]">
-                <dt>{fulfillmentMethod === 'pickup' ? 'Campus pickup' : 'Dorm delivery'}</dt>
-                <dd className="font-mono tabular-nums">
-                  {deliveryFee === 0 ? 'Free' : formatPrice(deliveryFee)}
-                </dd>
+              <div className="flex justify-between text-[#65594E]">
+                <dt>Handover</dt>
+                <dd className="text-xs font-medium text-[#2F4A3A]">Arranged in chat</dd>
               </div>
-              <div className="flex justify-between border-t border-[#E2E2DC] pt-2 text-[15px] font-semibold text-[#14181F]">
+              <div className="flex justify-between border-t border-[#DDD3C4] pt-2 text-[15px] font-semibold text-[#2B241E]">
                 <dt>Total</dt>
                 <dd className="font-mono tabular-nums">{formatPrice(total)}</dd>
               </div>
@@ -771,9 +898,9 @@ export function CartDrawer({
               <button
                 type="button"
                 onClick={() => setStep('checkout')}
-                className="mt-4 w-full rounded-lg bg-[#1B3B5F] px-5 py-3 text-sm font-medium text-white transition-colors hover:bg-[#132C47]"
+                className="btn-kinetic mt-4 w-full rounded-lg bg-[#2F4A3A] px-5 py-3 text-sm font-medium text-white hover:bg-[#23382C]"
               >
-                Proceed to Checkout
+                Go to checkout
               </button>
             ) : (
               <div className="mt-4 flex gap-2">
@@ -783,20 +910,20 @@ export function CartDrawer({
                     setStep('cart');
                     setError('');
                   }}
-                  className="rounded-lg border border-[#CFCDC5] bg-[#FFFFFF] px-4 py-3 text-sm font-medium text-[#14181F] hover:border-[#1B3B5F]"
+                  className="btn-ghost-kinetic rounded-lg border border-[#C7B9A5] bg-[#FCF9F4] px-4 py-3 text-sm font-medium text-[#2B241E] hover:border-[#2F4A3A]"
                 >
                   Back
                 </button>
                 <button
                   type="submit"
                   form="checkout-form"
-                  disabled={submitting || !user}
-                  className="flex-1 rounded-lg bg-[#1B3B5F] px-5 py-3 text-sm font-medium text-white transition-colors hover:bg-[#132C47] disabled:cursor-not-allowed disabled:opacity-50"
+                  disabled={submitting || !isSignedIn}
+                  className="btn-kinetic flex-1 rounded-lg bg-[#2F4A3A] px-5 py-3 text-sm font-medium text-white hover:bg-[#23382C] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {submitting
-                    ? 'Verifying...'
+                    ? 'Processing...'
                     : paymentMethod === 'cod'
-                    ? `Confirm Order · ${formatPrice(total)}`
+                    ? `Place order · ${formatPrice(total)}`
                     : `Pay ${formatPrice(total)}`}
                 </button>
               </div>

@@ -1,24 +1,38 @@
 import { useEffect, useState } from 'react';
-import { LogOut, Trash2 } from 'lucide-react';
+import {
+  ArrowUpRight,
+  Bell,
+  Heart,
+  LogOut,
+  MessageSquare,
+  Package,
+  ShoppingBag,
+  Trash2,
+} from 'lucide-react';
 import type { User } from 'firebase/auth';
 import {
   collection,
+  doc,
   getDocs,
   limit,
   query,
   serverTimestamp,
   setDoc,
-  doc,
   where,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType, parseFirestoreUserMessage } from '../lib/firebase';
+import { ProductMedia } from './ProductMedia';
+import { LoginView } from './LoginView';
+import type { DemoOrderWithItems, DemoSaleRecord } from '../data/demoMarketplace';
 import {
   BLUEPRINT_LIMITS,
   CATEGORY_LABELS,
   formatPrice,
 } from '../types/marketplace';
 import type {
+  CatalogItem,
   ListingStatus,
+  NotificationRecord,
   OrderLineItem,
   OrderRecord,
   StudentListing,
@@ -27,29 +41,62 @@ import type {
 
 interface AccountViewProps {
   user: User | null;
+  isDemo?: boolean;
   profile: UserProfile | null;
   myListings: StudentListing[];
+  wishlistedItems: CatalogItem[];
+  notifications: NotificationRecord[];
+  demoPurchases?: DemoOrderWithItems[];
+  demoSales?: DemoSaleRecord[];
   onSignIn: () => Promise<void>;
   onSignOut: () => Promise<void>;
+  onEnterDemo?: (name: string, email: string) => void;
+  onExitDemo?: () => void;
   onProfileSaved: (next: UserProfile) => void;
   onUpdateListingStatus: (listingId: string, status: ListingStatus) => Promise<void>;
   onDeleteListing: (listingId: string) => Promise<void>;
+  onToggleSave: (itemId: string) => void;
+  onOpenProduct: (item: CatalogItem) => void;
+  onMarkNotificationRead: (notifId: string) => Promise<void>;
+  onDeleteNotification: (notifId: string) => Promise<void>;
+  onOpenNotificationChat: (notif: NotificationRecord) => Promise<void>;
+  onContactOrderSeller: (line: OrderLineItem) => Promise<void>;
+  onOpenSaleChat?: (sale: DemoSaleRecord) => void;
   onGoSell: () => void;
+  onGoShop: () => void;
 }
 
 export function AccountView({
   user,
+  isDemo = false,
   profile,
   myListings,
+  wishlistedItems,
+  notifications,
+  demoPurchases = [],
+  demoSales = [],
   onSignIn,
   onSignOut,
+  onEnterDemo,
+  onExitDemo,
   onProfileSaved,
   onUpdateListingStatus,
   onDeleteListing,
+  onToggleSave,
+  onOpenProduct,
+  onMarkNotificationRead,
+  onDeleteNotification,
+  onOpenNotificationChat,
+  onContactOrderSeller,
+  onOpenSaleChat,
   onGoSell,
+  onGoShop,
 }: AccountViewProps) {
-  const [tab, setTab] = useState<'orders' | 'listings' | 'profile'>('orders');
-  const [orders, setOrders] = useState<OrderRecord[]>([]);
+  const unreadNotifCount = notifications.filter((n) => !n.read).length;
+  const [tab, setTab] = useState<'notifications' | 'listings' | 'orders' | 'sales' | 'wishlist' | 'profile'>(
+    unreadNotifCount > 0 ? 'notifications' : 'listings'
+  );
+  const [orders, setOrders] = useState<(OrderRecord & { dateLabel?: string })[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
   const [orderItemsMap, setOrderItemsMap] = useState<Record<string, OrderLineItem[]>>({});
@@ -58,7 +105,6 @@ export function AccountView({
   const [major, setMajor] = useState('');
   const [campusYear, setCampusYear] = useState('');
   const [phone, setPhone] = useState('');
-  const [dormAddress, setDormAddress] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileNotice, setProfileNotice] = useState('');
 
@@ -67,10 +113,20 @@ export function AccountView({
     setMajor(profile?.major || '');
     setCampusYear(profile?.campusYear || '');
     setPhone(profile?.phone || '');
-    setDormAddress(profile?.dormAddress || '');
-  }, [profile, user]);
+  }, [profile, user, isDemo]);
 
   useEffect(() => {
+    if (isDemo) {
+      setOrders(demoPurchases.map((p) => p.order));
+      const nextMap: Record<string, OrderLineItem[]> = {};
+      demoPurchases.forEach((p) => {
+        nextMap[p.order.id] = p.items;
+      });
+      setOrderItemsMap(nextMap);
+      setOrdersLoading(false);
+      return;
+    }
+
     if (!user) {
       setOrders([]);
       return;
@@ -97,7 +153,7 @@ export function AccountView({
       .finally(() => {
         setOrdersLoading(false);
       });
-  }, [user]);
+  }, [user, isDemo, demoPurchases]);
 
   const toggleOrderItems = async (orderId: string) => {
     if (expandedOrderId === orderId) {
@@ -105,7 +161,7 @@ export function AccountView({
       return;
     }
     setExpandedOrderId(orderId);
-    if (orderItemsMap[orderId]) return;
+    if (isDemo || orderItemsMap[orderId]) return;
 
     const path = `orders/${orderId}/items`;
     try {
@@ -119,31 +175,43 @@ export function AccountView({
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user) return;
+    if (!user && !isDemo) return;
     setSavingProfile(true);
     setProfileNotice('');
 
+    const uid = user ? user.uid : profile?.uid || 'demo-student-aarav';
+    const campusEmail = user
+      ? (user.email || 'student@college.edu').slice(0, 160)
+      : (profile?.campusEmail || 'aarav.sharma@campus.edu').slice(0, 160);
+
     const payload: UserProfile = {
-      uid: user.uid,
-      displayName: displayName.trim().slice(0, BLUEPRINT_LIMITS.maxDisplayName) || 'Campus Student',
-      campusEmail: (user.email || 'student@campus.edu').slice(0, 160),
+      uid,
+      displayName: displayName.trim().slice(0, BLUEPRINT_LIMITS.maxDisplayName) || 'Student',
+      campusEmail,
       major: major.trim().slice(0, 80),
       campusYear: campusYear.trim().slice(0, 32),
       phone: phone.trim().slice(0, BLUEPRINT_LIMITS.maxPhone),
-      dormAddress: dormAddress.trim().slice(0, BLUEPRINT_LIMITS.maxAddress),
+      dormAddress: '',
     };
 
+    if (isDemo) {
+      onProfileSaved(payload);
+      setProfileNotice('Saved locally in demo mode.');
+      setSavingProfile(false);
+      return;
+    }
+
     try {
-      await setDoc(doc(db, 'users', user.uid), {
+      await setDoc(doc(db, 'users', uid), {
         ...payload,
         createdAt: profile?.createdAt || serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
       onProfileSaved(payload);
-      setProfileNotice('Profile saved.');
+      setProfileNotice('Saved.');
     } catch (err) {
       try {
-        handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}`);
+        handleFirestoreError(err, OperationType.WRITE, `users/${uid}`);
       } catch (wrapped) {
         setProfileNotice(parseFirestoreUserMessage(wrapped));
       }
@@ -152,63 +220,150 @@ export function AccountView({
     }
   };
 
-  if (!user) {
+  if (!user && !isDemo) {
     return (
-      <section className="mx-auto max-w-4xl px-6 py-16 lg:px-8">
-        <h1 className="font-display text-3xl font-bold tracking-tight text-[#14181F]">
-          Student Account
-        </h1>
-        <p className="mt-2 max-w-lg text-[15px] text-[#59616B]">
-          Sign in to track your campus orders, manage your student resale listings, save pickup details, and keep your cart synced across devices.
-        </p>
-        <button
-          type="button"
-          onClick={onSignIn}
-          className="mt-6 rounded-lg bg-[#1B3B5F] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#132C47]"
-        >
-          Sign in with Google
-        </button>
-      </section>
+      <LoginView
+        onGoogleSignIn={onSignIn}
+        onEnterDemo={onEnterDemo || (() => {})}
+      />
     );
   }
 
+  const totalSpent = orders.reduce((sum, o) => sum + (o.total || 0), 0);
+  const salesList = isDemo ? demoSales : [];
+  const totalEarned = salesList.reduce((sum, s) => sum + (s.amount || 0), 0);
+  const activeCount = myListings.filter((l) => l.status !== 'sold').length;
+  const soldCount = myListings.filter((l) => l.status === 'sold').length;
+  const displayEmail = user?.email || profile?.campusEmail || 'aarav.sharma@campus.edu';
+
   return (
-    <section className="mx-auto max-w-5xl px-6 py-12 lg:px-8">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#E2E2DC] pb-6">
+    <section className="animate-view-switch mx-auto max-w-5xl px-4 py-7 sm:px-6 sm:py-12 lg:px-8">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#DDD3C4] pb-5 sm:pb-6">
         <div>
-          <p className="text-xs font-medium text-[#59616B]">Campus Account</p>
-          <h1 className="mt-1 font-display text-3xl font-bold tracking-tight text-[#14181F]">
-            {profile?.displayName || user.displayName || 'Student'}
+          <p className="text-xs font-medium text-[#8C6A43]">
+            {isDemo ? 'Demo student account · local preview' : 'Student account'}
+          </p>
+          <h1 className="mt-1 font-display text-3xl font-semibold tracking-tight text-[#2B241E]">
+            {profile?.displayName || user?.displayName || 'Student'}
           </h1>
-          <p className="mt-1 text-sm text-[#59616B]">{user.email}</p>
+          <p className="mt-1 text-sm text-[#65594E]">
+            {displayEmail}
+            {profile?.major ? ` · ${profile.major}` : ''}
+            {profile?.campusYear ? `, ${profile.campusYear}` : ''}
+          </p>
         </div>
         <button
           type="button"
-          onClick={onSignOut}
-          className="inline-flex items-center gap-2 rounded-md border border-[#E2E2DC] bg-[#FFFFFF] px-4 py-2 text-xs font-medium text-[#14181F] hover:border-[#1B3B5F]"
+          onClick={() => {
+            if (isDemo && onExitDemo) {
+              onExitDemo();
+            } else {
+              void onSignOut();
+            }
+          }}
+          className="btn-ghost-kinetic inline-flex items-center gap-2 rounded-md border border-[#DDD3C4] bg-[#FCF9F4] px-4 py-2 text-xs font-medium text-[#2B241E] hover:border-[#2F4A3A]"
         >
           <LogOut className="h-3.5 w-3.5" />
-          Sign out
+          {isDemo ? 'Exit demo' : 'Sign out'}
         </button>
       </div>
 
-      {/* Segmented Tabs */}
-      <div className="mt-6 inline-flex items-center gap-1 rounded-lg bg-[#ECECE8] p-1">
+      {/* Account overview summary row */}
+      <div className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <button
+          type="button"
+          onClick={() => setTab('orders')}
+          className="vellum-panel rounded-xl p-4 text-left transition-transform duration-150 hover:-translate-y-0.5"
+        >
+          <div className="flex items-center justify-between text-[#86786A]">
+            <span className="text-xs font-medium">Purchases</span>
+            <ShoppingBag className="h-4 w-4 text-[#2F4A3A]" />
+          </div>
+          <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#2B241E]">
+            {orders.length}
+          </p>
+          <p className="mt-0.5 font-mono text-xs tabular-nums text-[#65594E]">
+            {formatPrice(totalSpent)} spent
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setTab('sales')}
+          className="vellum-panel rounded-xl p-4 text-left transition-transform duration-150 hover:-translate-y-0.5"
+        >
+          <div className="flex items-center justify-between text-[#86786A]">
+            <span className="text-xs font-medium">Sales</span>
+            <ArrowUpRight className="h-4 w-4 text-[#2B5B3F]" />
+          </div>
+          <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#2B241E]">
+            {salesList.length}
+          </p>
+          <p className="mt-0.5 font-mono text-xs tabular-nums text-[#65594E]">
+            {formatPrice(totalEarned)} earned
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setTab('listings')}
+          className="vellum-panel rounded-xl p-4 text-left transition-transform duration-150 hover:-translate-y-0.5"
+        >
+          <div className="flex items-center justify-between text-[#86786A]">
+            <span className="text-xs font-medium">My listings</span>
+            <Package className="h-4 w-4 text-[#8C6A43]" />
+          </div>
+          <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#2B241E]">
+            {myListings.length}
+          </p>
+          <p className="mt-0.5 text-xs text-[#65594E]">
+            {activeCount} available · {soldCount} sold
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setTab('wishlist')}
+          className="vellum-panel rounded-xl p-4 text-left transition-transform duration-150 hover:-translate-y-0.5"
+        >
+          <div className="flex items-center justify-between text-[#86786A]">
+            <span className="text-xs font-medium">Wishlist</span>
+            <Heart className="h-4 w-4 text-[#8E352E]" />
+          </div>
+          <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#2B241E]">
+            {wishlistedItems.length}
+          </p>
+          <p className="mt-0.5 text-xs text-[#65594E]">
+            Saved for later
+          </p>
+        </button>
+      </div>
+
+      <div className="no-scrollbar mt-6 flex items-center gap-1.5 overflow-x-auto rounded-xl border border-[#DDD3C4]/80 bg-[#ECE4D7] p-1.5">
         {(
           [
-            { id: 'orders', label: `Orders (${orders.length})` },
-            { id: 'listings', label: `My Listings (${myListings.length})` },
-            { id: 'profile', label: 'Profile' },
+            {
+              id: 'notifications',
+              label:
+                unreadNotifCount > 0
+                  ? `Order alerts (${unreadNotifCount})`
+                  : `Order alerts (${notifications.length})`,
+            },
+            { id: 'listings', label: `My listings (${myListings.length})` },
+            { id: 'orders', label: `Purchases (${orders.length})` },
+            { id: 'sales', label: `Sales (${salesList.length})` },
+            { id: 'wishlist', label: `Wishlist (${wishlistedItems.length})` },
+            { id: 'profile', label: 'Details' },
           ] as const
         ).map((item) => (
           <button
             key={item.id}
             type="button"
             onClick={() => setTab(item.id)}
-            className={`whitespace-nowrap rounded-md px-4 py-1.5 text-xs font-medium transition-colors ${
+            className={`btn-tab-pill shrink-0 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-medium sm:px-4 ${
               tab === item.id
-                ? 'bg-[#FFFFFF] text-[#14181F] shadow-sm'
-                : 'text-[#59616B] hover:text-[#14181F]'
+                ? 'is-active bg-[#FCF9F4] text-[#2B241E]'
+                : 'text-[#65594E] hover:text-[#2B241E]'
             }`}
           >
             {item.label}
@@ -216,74 +371,271 @@ export function AccountView({
         ))}
       </div>
 
-      {tab === 'orders' && (
-        <div className="mt-8">
-          {ordersLoading ? (
-            <p className="text-sm text-[#59616B]">Loading order history...</p>
-          ) : orders.length === 0 ? (
-            <div className="border border-[#E2E2DC] bg-[#FFFFFF] px-6 py-12 text-center">
-              <p className="font-display text-lg font-semibold text-[#14181F]">
-                No orders yet
+      {/* 1. Seller Order Notifications */}
+      {tab === 'notifications' && (
+        <div key="notifications" className="animate-tab-panel mt-7">
+          {notifications.length === 0 ? (
+            <div className="rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] px-6 py-12 text-center shadow-[0_12px_28px_-16px_rgba(43,36,30,0.12)]">
+              <Bell className="mx-auto h-8 w-8 text-[#86786A]" />
+              <p className="mt-3 font-display text-lg font-semibold text-[#2B241E]">
+                No order alerts yet
               </p>
-              <p className="mt-1 text-sm text-[#59616B]">
-                Completed checkouts and pickup receipts will appear here.
+              <p className="mt-1 text-sm text-[#65594E]">
+                New orders appear here so you can coordinate the handover directly in chat.
               </p>
             </div>
           ) : (
-            <div className="divide-y divide-[#E2E2DC] border border-[#E2E2DC] bg-[#FFFFFF]">
+            <div className="divide-y divide-[#DDD3C4] overflow-hidden rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] shadow-[0_12px_28px_-16px_rgba(43,36,30,0.12)]">
+              {notifications.map((notif) => (
+                <div
+                  key={notif.id}
+                  className={`flex flex-wrap items-center justify-between gap-4 p-4 sm:p-5 ${
+                    notif.read ? 'bg-[#FCF9F4]' : 'bg-[#E9EFEA]/55'
+                  }`}
+                >
+                  <div className="flex min-w-0 items-start gap-3 sm:gap-4">
+                    <div className="h-14 w-16 shrink-0 overflow-hidden rounded-md bg-[#ECE4D7]">
+                      <ProductMedia
+                        imageKey={notif.listingImageKey}
+                        alt={notif.listingTitle}
+                        className="h-full w-full"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {!notif.read && (
+                          <span className="rounded bg-[#2F4A3A] px-1.5 py-0.5 text-[10px] font-semibold text-white uppercase">
+                            New order
+                          </span>
+                        )}
+                        <p className="truncate text-sm font-semibold text-[#2B241E]">
+                          {notif.listingTitle} ·{' '}
+                          <span className="font-mono tabular-nums">
+                            {formatPrice(notif.amount)}
+                          </span>
+                        </p>
+                      </div>
+                      <p className="mt-1 text-sm text-[#65594E]">{notif.message}</p>
+                      <p className="mt-1 text-[11px] text-[#86786A]">
+                        Order {notif.orderId} · Contact details stay private
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void onOpenNotificationChat(notif)}
+                      className="btn-kinetic inline-flex items-center gap-1.5 rounded-md bg-[#2F4A3A] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#23382C]"
+                    >
+                      <MessageSquare className="h-3.5 w-3.5" />
+                      Chat with buyer
+                    </button>
+                    {!notif.read && (
+                      <button
+                        type="button"
+                        onClick={() => void onMarkNotificationRead(notif.id)}
+                        className="btn-ghost-kinetic rounded-md border border-[#DDD3C4] bg-[#FCF9F4] px-3 py-2 text-xs font-medium text-[#2B241E] hover:border-[#2F4A3A]"
+                      >
+                        Mark read
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      aria-label="Dismiss notification"
+                      onClick={() => void onDeleteNotification(notif.id)}
+                      className="btn-ghost-kinetic inline-flex h-8 w-8 items-center justify-center rounded-md border border-[#DDD3C4] text-[#86786A] hover:border-[#8E352E] hover:text-[#8E352E]"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 2. My Listings with Available <-> Sold Toggle */}
+      {tab === 'listings' && (
+        <div key="listings" className="animate-tab-panel mt-7">
+          {myListings.length === 0 ? (
+            <div className="rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] px-6 py-12 text-center shadow-[0_12px_28px_-16px_rgba(43,36,30,0.12)]">
+              <p className="font-display text-lg font-semibold text-[#2B241E]">
+                No active listings
+              </p>
+              <p className="mt-1 text-sm text-[#65594E]">
+                Publish pre-owned books, electronics, apparel, or gear for students on campus.
+              </p>
+              <button
+                type="button"
+                onClick={onGoSell}
+                className="btn-kinetic mt-5 rounded-lg bg-[#2F4A3A] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#23382C]"
+              >
+                List an item
+              </button>
+            </div>
+          ) : (
+            <div className="divide-y divide-[#DDD3C4] overflow-hidden rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] shadow-[0_12px_28px_-16px_rgba(43,36,30,0.12)]">
+              {myListings.map((lst) => {
+                const isSold = lst.status === 'sold';
+                return (
+                  <div
+                    key={lst.id}
+                    className="flex flex-wrap items-center justify-between gap-4 p-4 sm:p-5"
+                  >
+                    <div className="flex min-w-0 items-center gap-3 sm:gap-4">
+                      <div className="h-14 w-16 shrink-0 overflow-hidden rounded-md bg-[#ECE4D7]">
+                        <ProductMedia
+                          imageKey={lst.imageKey}
+                          imageUrl={lst.imageUrls?.[0]}
+                          alt={lst.title}
+                          className="h-full w-full"
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs text-[#65594E]">
+                          {CATEGORY_LABELS[lst.category]} · {lst.condition}
+                        </p>
+                        <p className="mt-0.5 truncate font-display text-base font-semibold text-[#2B241E]">
+                          {lst.title}
+                        </p>
+                        <p className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-[#2B241E]">
+                          {formatPrice(lst.price)}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-3">
+                      {/* Segmented Available / Sold toggle */}
+                      <div
+                        role="group"
+                        aria-label={`Availability status for ${lst.title}`}
+                        className="inline-flex items-center rounded-lg border border-[#DDD3C4] bg-[#F4EFE6] p-1"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => void onUpdateListingStatus(lst.id, 'available')}
+                          className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                            !isSold
+                              ? 'bg-[#2B5B3F] text-white shadow-sm'
+                              : 'text-[#65594E] hover:text-[#2B241E]'
+                          }`}
+                        >
+                          Available
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void onUpdateListingStatus(lst.id, 'sold')}
+                          className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                            isSold
+                              ? 'bg-[#8E352E] text-white shadow-sm'
+                              : 'text-[#65594E] hover:text-[#2B241E]'
+                          }`}
+                        >
+                          Sold
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        aria-label={`Delete ${lst.title}`}
+                        onClick={() => void onDeleteListing(lst.id)}
+                        className="btn-ghost-kinetic inline-flex h-8 w-8 items-center justify-center rounded-md border border-[#DDD3C4] text-[#8E352E] hover:border-[#8E352E]"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 3. Orders Placed */}
+      {tab === 'orders' && (
+        <div key="orders" className="animate-tab-panel mt-7">
+          {ordersLoading ? (
+            <p className="text-sm text-[#65594E]">Loading orders...</p>
+          ) : orders.length === 0 ? (
+            <div className="rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] px-6 py-12 text-center shadow-[0_12px_28px_-16px_rgba(43,36,30,0.12)]">
+              <p className="font-display text-lg font-semibold text-[#2B241E]">
+                No purchases yet
+              </p>
+              <p className="mt-1 text-sm text-[#65594E]">
+                Completed orders appear here with quick access to seller chat.
+              </p>
+            </div>
+          ) : (
+            <div className="divide-y divide-[#DDD3C4] overflow-hidden rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] shadow-[0_12px_28px_-16px_rgba(43,36,30,0.12)]">
               {orders.map((order) => {
                 const expanded = expandedOrderId === order.id;
                 const lineItems = orderItemsMap[order.id] || [];
 
                 return (
-                  <div key={order.id} className="p-5">
+                  <div key={order.id} className="p-4 sm:p-5">
                     <div className="flex flex-wrap items-center justify-between gap-4">
                       <div>
-                        <p className="font-mono text-xs text-[#59616B]">
+                        <p className="font-mono text-xs text-[#65594E]">
                           {order.id} · Ref {order.paymentReference}
+                          {order.dateLabel ? ` · ${order.dateLabel}` : ''}
                         </p>
-                        <p className="mt-1 text-sm font-semibold text-[#14181F]">
-                          {order.itemCount} {order.itemCount === 1 ? 'item' : 'items'} ·{' '}
-                          {order.fulfillmentMethod === 'pickup' ? 'Pickup at ' : 'Delivery to '}
-                          {order.campusAddress}
+                        <p className="mt-1 text-sm font-semibold text-[#2B241E]">
+                          {order.itemCount} {order.itemCount === 1 ? 'item' : 'items'} · Meetup arranged in chat
                         </p>
                       </div>
                       <div className="flex items-center gap-4">
-                        <span className="text-xs font-medium text-[#166534]">
+                        <span className="text-xs font-medium text-[#2B5B3F]">
                           {order.paymentStatus === 'verified_stripe'
                             ? 'Paid (Stripe)'
                             : order.paymentStatus === 'verified_test'
-                            ? 'Verified (Test Mode)'
-                            : 'Pay on Pickup'}
+                            ? 'Confirmed (Test Mode)'
+                            : 'Pay at meetup'}
                         </span>
-                        <span className="font-mono text-sm font-semibold tabular-nums text-[#14181F]">
+                        <span className="font-mono text-sm font-semibold tabular-nums text-[#2B241E]">
                           {formatPrice(order.total)}
                         </span>
                         <button
                           type="button"
                           onClick={() => void toggleOrderItems(order.id)}
-                          className="text-xs font-medium text-[#1B3B5F] hover:underline"
+                          className="text-xs font-medium text-[#2F4A3A] hover:underline"
                         >
-                          {expanded ? 'Hide details' : 'Details'}
+                          {expanded ? 'Hide' : 'Details'}
                         </button>
                       </div>
                     </div>
 
                     {expanded && (
-                      <div className="mt-4 border-t border-[#ECECE8] pt-3">
+                      <div className="mt-4 border-t border-[#ECE4D7] pt-3">
                         {lineItems.length === 0 ? (
-                          <p className="text-xs text-[#78808A]">Loading line items...</p>
+                          <p className="text-xs text-[#86786A]">Loading items...</p>
                         ) : (
-                          <ul className="space-y-1.5 text-sm">
+                          <ul className="space-y-2.5 text-sm">
                             {lineItems.map((line) => (
-                              <li key={line.id} className="flex justify-between text-[#59616B]">
+                              <li
+                                key={line.id}
+                                className="flex flex-wrap items-center justify-between gap-3 text-[#65594E]"
+                              >
                                 <span>
                                   {line.quantity}× {line.title}
-                                  {line.variant ? ` (${line.variant})` : ''}
+                                  {line.sellerName ? ` (Seller: ${line.sellerName})` : ''}
                                 </span>
-                                <span className="font-mono tabular-nums text-[#14181F]">
-                                  {formatPrice(line.price * line.quantity)}
-                                </span>
+                                <div className="flex items-center gap-3">
+                                  <span className="font-mono tabular-nums text-[#2B241E]">
+                                    {formatPrice(line.price * line.quantity)}
+                                  </span>
+                                  {line.source === 'resale' && line.sellerId && (
+                                    <button
+                                      type="button"
+                                      onClick={() => void onContactOrderSeller(line)}
+                                      className="inline-flex items-center gap-1 rounded border border-[#2F4A3A]/40 px-2.5 py-1 text-xs font-medium text-[#2F4A3A] hover:bg-[#E9EFEA]"
+                                    >
+                                      <MessageSquare className="h-3 w-3" />
+                                      Chat with seller
+                                    </button>
+                                  )}
+                                </div>
                               </li>
                             ))}
                           </ul>
@@ -298,74 +650,68 @@ export function AccountView({
         </div>
       )}
 
-      {tab === 'listings' && (
-        <div className="mt-8">
-          {myListings.length === 0 ? (
-            <div className="border border-[#E2E2DC] bg-[#FFFFFF] px-6 py-12 text-center">
-              <p className="font-display text-lg font-semibold text-[#14181F]">
-                You haven&apos;t listed any items yet
+      {/* 3b. Sales History */}
+      {tab === 'sales' && (
+        <div key="sales" className="animate-tab-panel mt-7">
+          {salesList.length === 0 ? (
+            <div className="rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] px-6 py-12 text-center shadow-[0_12px_28px_-16px_rgba(43,36,30,0.12)]">
+              <ArrowUpRight className="mx-auto h-8 w-8 text-[#86786A]" />
+              <p className="mt-3 font-display text-lg font-semibold text-[#2B241E]">
+                No completed sales yet
               </p>
-              <p className="mt-1 text-sm text-[#59616B]">
-                Post your old books, stationery, or bicycle for fellow students to buy.
+              <p className="mt-1 text-sm text-[#65594E]">
+                Sold listings and earnings appear here once a buyer places an order.
               </p>
               <button
                 type="button"
                 onClick={onGoSell}
-                className="mt-5 rounded-lg bg-[#1B3B5F] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#132C47]"
+                className="btn-kinetic mt-5 rounded-lg bg-[#2F4A3A] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#23382C]"
               >
-                Create Listing
+                List an item
               </button>
             </div>
           ) : (
-            <div className="divide-y divide-[#E2E2DC] border border-[#E2E2DC] bg-[#FFFFFF]">
-              {myListings.map((lst) => (
+            <div className="divide-y divide-[#DDD3C4] overflow-hidden rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] shadow-[0_12px_28px_-16px_rgba(43,36,30,0.12)]">
+              {salesList.map((sale) => (
                 <div
-                  key={lst.id}
-                  className="flex flex-wrap items-center justify-between gap-4 p-5"
+                  key={sale.id}
+                  className="flex flex-wrap items-center justify-between gap-4 p-4 sm:p-5"
                 >
-                  <div>
-                    <p className="text-xs text-[#59616B]">
-                      {CATEGORY_LABELS[lst.category]} · {lst.condition} · {lst.campusLocation}
-                    </p>
-                    <p className="mt-1 font-display text-base font-semibold text-[#14181F]">
-                      {lst.title}
-                    </p>
+                  <div className="flex min-w-0 items-center gap-3 sm:gap-4">
+                    <div className="h-14 w-16 shrink-0 overflow-hidden rounded-md bg-[#ECE4D7]">
+                      <ProductMedia
+                        imageKey={sale.listingImageKey}
+                        alt={sale.listingTitle}
+                        className="h-full w-full"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-mono text-xs text-[#65594E]">
+                        {sale.orderId} · {sale.dateLabel}
+                      </p>
+                      <p className="mt-0.5 truncate font-display text-base font-semibold text-[#2B241E]">
+                        {sale.listingTitle}
+                      </p>
+                      <p className="mt-0.5 text-xs text-[#65594E]">
+                        Buyer: <span className="font-medium text-[#2B241E]">{sale.buyerName}</span> ·{' '}
+                        <span className={sale.status === 'completed' ? 'text-[#2B5B3F]' : 'text-[#8B5A1F]'}>
+                          {sale.status === 'completed' ? 'Handed over' : 'Pending meetup'}
+                        </span>{' '}
+                        · {sale.paymentStatus === 'paid' ? 'Paid' : 'Pay at meetup'}
+                      </p>
+                    </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-3">
-                    <span className="font-mono text-sm font-semibold tabular-nums text-[#14181F]">
-                      {formatPrice(lst.price)}
+                  <div className="flex shrink-0 items-center gap-3">
+                    <span className="font-mono text-sm font-semibold tabular-nums text-[#2B5B3F]">
+                      +{formatPrice(sale.amount)}
                     </span>
-                    <span
-                      className={`text-xs font-medium ${
-                        lst.status === 'sold'
-                          ? 'text-[#991B1B]'
-                          : lst.status === 'reserved'
-                          ? 'text-[#92400E]'
-                          : 'text-[#166534]'
-                      }`}
-                    >
-                      {lst.status === 'sold'
-                        ? 'Sold'
-                        : lst.status === 'reserved'
-                        ? 'Reserved'
-                        : 'Available'}
-                    </span>
-                    {lst.status !== 'sold' && (
-                      <button
-                        type="button"
-                        onClick={() => void onUpdateListingStatus(lst.id, 'sold')}
-                        className="rounded-md border border-[#E2E2DC] px-3 py-1.5 text-xs font-medium text-[#14181F] hover:border-[#1B3B5F]"
-                      >
-                        Mark Sold
-                      </button>
-                    )}
                     <button
                       type="button"
-                      aria-label={`Delete ${lst.title}`}
-                      onClick={() => void onDeleteListing(lst.id)}
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[#E2E2DC] text-[#991B1B] hover:border-[#991B1B]"
+                      onClick={() => onOpenSaleChat?.(sale)}
+                      className="btn-ghost-kinetic inline-flex items-center gap-1.5 rounded-md border border-[#2F4A3A]/40 bg-[#FCF9F4] px-3 py-1.5 text-xs font-medium text-[#2F4A3A] hover:bg-[#E9EFEA]"
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      <MessageSquare className="h-3.5 w-3.5" />
+                      Open chat
                     </button>
                   </div>
                 </div>
@@ -375,10 +721,93 @@ export function AccountView({
         </div>
       )}
 
+      {/* 4. Wishlist */}
+      {tab === 'wishlist' && (
+        <div key="wishlist" className="animate-tab-panel mt-7">
+          {wishlistedItems.length === 0 ? (
+            <div className="rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] px-6 py-12 text-center shadow-[0_12px_28px_-16px_rgba(43,36,30,0.12)]">
+              <Heart className="mx-auto h-8 w-8 text-[#86786A]" />
+              <p className="mt-3 font-display text-lg font-semibold text-[#2B241E]">
+                Nothing saved yet
+              </p>
+              <p className="mt-1 text-sm text-[#65594E]">
+                Save items you want to revisit while browsing Shop.
+              </p>
+              <button
+                type="button"
+                onClick={onGoShop}
+                className="btn-kinetic mt-5 rounded-lg bg-[#2F4A3A] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#23382C]"
+              >
+                Browse Shop
+              </button>
+            </div>
+          ) : (
+            <div className="divide-y divide-[#DDD3C4] overflow-hidden rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] shadow-[0_12px_28px_-16px_rgba(43,36,30,0.12)]">
+              {wishlistedItems.map((item) => (
+                <div
+                  key={item.id}
+                  className="flex flex-wrap items-center justify-between gap-4 p-4 sm:p-5"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onOpenProduct(item)}
+                    className="flex min-w-0 items-center gap-3 text-left hover:opacity-80 sm:gap-4"
+                  >
+                    <div className="h-14 w-16 shrink-0 overflow-hidden rounded-md bg-[#ECE4D7]">
+                      <ProductMedia
+                        imageKey={item.imageKey}
+                        imageUrl={item.imageUrls?.[0]}
+                        alt={item.title}
+                        className="h-full w-full"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs text-[#65594E]">
+                        {CATEGORY_LABELS[item.category]} · {item.condition} ·{' '}
+                        <span className={item.status === 'sold' ? 'text-[#8E352E]' : 'text-[#2B5B3F]'}>
+                          {item.status === 'sold' ? 'Sold' : 'Available'}
+                        </span>
+                      </p>
+                      <p className="mt-0.5 truncate font-display text-base font-semibold text-[#2B241E]">
+                        {item.title}
+                      </p>
+                      <p className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-[#2B241E]">
+                        {formatPrice(item.price)}
+                      </p>
+                    </div>
+                  </button>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onOpenProduct(item)}
+                      className="btn-kinetic rounded-md bg-[#2F4A3A] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#23382C]"
+                    >
+                      View
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onToggleSave(item.id)}
+                      className="btn-ghost-kinetic rounded-md border border-[#DDD3C4] px-3 py-1.5 text-xs font-medium text-[#8E352E] hover:border-[#8E352E]"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 5. Private Profile Details */}
       {tab === 'profile' && (
-        <form onSubmit={handleSaveProfile} className="mt-8 max-w-xl space-y-4">
+        <form key="profile" onSubmit={handleSaveProfile} className="animate-tab-panel mt-7 max-w-xl space-y-4">
+          <p className="text-xs leading-relaxed text-[#65594E]">
+            Your phone number and email are kept strictly private and never appear in chats or listings.
+          </p>
           <div>
-            <label htmlFor="prof-name" className="text-xs font-medium text-[#14181F]">
+            <label htmlFor="prof-name" className="text-xs font-medium text-[#2B241E]">
               Display name
             </label>
             <input
@@ -387,73 +816,60 @@ export function AccountView({
               maxLength={BLUEPRINT_LIMITS.maxDisplayName}
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
-              className="mt-1 w-full rounded-md border border-[#E2E2DC] bg-[#FFFFFF] px-3.5 py-2 text-sm text-[#14181F]"
+              className="mt-1 w-full rounded-md border border-[#DDD3C4] bg-[#FCF9F4] px-3.5 py-2.5 text-sm text-[#2B241E]"
             />
           </div>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label htmlFor="prof-major" className="text-xs font-medium text-[#14181F]">
-                Major / Department
+              <label htmlFor="prof-major" className="text-xs font-medium text-[#2B241E]">
+                Course / Branch
               </label>
               <input
                 id="prof-major"
                 maxLength={80}
                 value={major}
                 onChange={(e) => setMajor(e.target.value)}
-                placeholder="Computer Science"
-                className="mt-1 w-full rounded-md border border-[#E2E2DC] bg-[#FFFFFF] px-3.5 py-2 text-sm text-[#14181F]"
+                placeholder="B.Tech CSE"
+                className="mt-1 w-full rounded-md border border-[#DDD3C4] bg-[#FCF9F4] px-3.5 py-2.5 text-sm text-[#2B241E]"
               />
             </div>
             <div>
-              <label htmlFor="prof-year" className="text-xs font-medium text-[#14181F]">
-                Class year
+              <label htmlFor="prof-year" className="text-xs font-medium text-[#2B241E]">
+                Year
               </label>
               <input
                 id="prof-year"
                 maxLength={32}
                 value={campusYear}
                 onChange={(e) => setCampusYear(e.target.value)}
-                placeholder="Junior (2028)"
-                className="mt-1 w-full rounded-md border border-[#E2E2DC] bg-[#FFFFFF] px-3.5 py-2 text-sm text-[#14181F]"
+                placeholder="3rd Year"
+                className="mt-1 w-full rounded-md border border-[#DDD3C4] bg-[#FCF9F4] px-3.5 py-2.5 text-sm text-[#2B241E]"
               />
             </div>
           </div>
           <div>
-            <label htmlFor="prof-phone" className="text-xs font-medium text-[#14181F]">
-              Phone (private, used only for checkout pickup)
+            <label htmlFor="prof-phone" className="text-xs font-medium text-[#2B241E]">
+              Phone (private — never shown in chat)
             </label>
             <input
               id="prof-phone"
               maxLength={BLUEPRINT_LIMITS.maxPhone}
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
-              placeholder="+1 555 010 2400"
-              className="mt-1 w-full rounded-md border border-[#E2E2DC] bg-[#FFFFFF] px-3.5 py-2 text-sm text-[#14181F]"
-            />
-          </div>
-          <div>
-            <label htmlFor="prof-dorm" className="text-xs font-medium text-[#14181F]">
-              Dorm / Delivery address (private)
-            </label>
-            <input
-              id="prof-dorm"
-              maxLength={BLUEPRINT_LIMITS.maxAddress}
-              value={dormAddress}
-              onChange={(e) => setDormAddress(e.target.value)}
-              placeholder="North Residence Hall, Rm 302"
-              className="mt-1 w-full rounded-md border border-[#E2E2DC] bg-[#FFFFFF] px-3.5 py-2 text-sm text-[#14181F]"
+              placeholder="+91 98765 43210"
+              className="mt-1 w-full rounded-md border border-[#DDD3C4] bg-[#FCF9F4] px-3.5 py-2.5 text-sm text-[#2B241E]"
             />
           </div>
 
-          <div className="flex items-center gap-4 pt-2">
+          <div className="flex flex-wrap items-center gap-4 pt-2">
             <button
               type="submit"
               disabled={savingProfile}
-              className="rounded-lg bg-[#1B3B5F] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#132C47] disabled:opacity-50"
+              className="btn-kinetic min-h-[42px] rounded-lg bg-[#2F4A3A] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#23382C] disabled:opacity-50"
             >
-              {savingProfile ? 'Saving...' : 'Save Profile'}
+              {savingProfile ? 'Saving...' : 'Save details'}
             </button>
-            {profileNotice && <p className="text-xs text-[#59616B]">{profileNotice}</p>}
+            {profileNotice && <p className="text-xs text-[#65594E]">{profileNotice}</p>}
           </div>
         </form>
       )}

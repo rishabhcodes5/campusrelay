@@ -1,3 +1,5 @@
+import type { ListingDetailKey } from '../data/categoryQuestions';
+
 export type CategoryId =
   | 'clothing'
   | 'electronics'
@@ -18,7 +20,7 @@ export type PaymentStatus = 'verified_test' | 'verified_stripe' | 'pending_picku
 
 export type OrderStatus = 'confirmed' | 'preparing' | 'ready' | 'completed' | 'cancelled';
 
-export type AppView = 'home' | 'shop' | 'resale' | 'sell' | 'messages' | 'account' | 'product';
+export type AppView = 'home' | 'shop' | 'sell' | 'messages' | 'account' | 'product';
 
 export type ImageKey =
   | 'hero_campus'
@@ -35,6 +37,8 @@ export type ImageKey =
   | 'dorm_lamp'
   | 'dorm_flask';
 
+export type ListingDetails = Partial<Record<ListingDetailKey, string>>;
+
 export const BLUEPRINT_LIMITS = {
   idPattern: /^[a-zA-Z0-9_-]+$/,
   maxId: 128,
@@ -43,9 +47,10 @@ export const BLUEPRINT_LIMITS = {
   minTitle: 3,
   maxDescription: 1200,
   minDescription: 10,
+  maxDetailValue: 160,
   maxLocation: 100,
   minLocation: 2,
-  maxPrice: 50000,
+  maxPrice: 500000,
   maxAddress: 200,
   maxPhone: 25,
   maxMessageText: 1000,
@@ -82,12 +87,14 @@ export interface CatalogItem {
   price: number;
   originalPrice: number;
   imageKey: ImageKey;
+  imageUrls?: string[];
   campusLocation: string;
   sellerId: string;
   sellerName: string;
   variants?: string[];
   negotiable: boolean;
   status: ListingStatus;
+  details?: ListingDetails;
   specLines?: string[];
 }
 
@@ -103,8 +110,10 @@ export interface StudentListing {
   originalPrice: number;
   campusLocation: string;
   imageKey: ImageKey;
+  imageUrls?: string[];
   status: ListingStatus;
   negotiable: boolean;
+  details?: ListingDetails;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -119,6 +128,7 @@ export interface CartEntry {
   quantity: number;
   variant: string;
   imageKey: ImageKey;
+  imageUrl?: string;
   sellerId: string;
   sellerName: string;
 }
@@ -166,6 +176,24 @@ export interface OrderLineItem {
   quantity: number;
   variant: string;
   imageKey: ImageKey;
+  sellerId?: string;
+  sellerName?: string;
+}
+
+export interface NotificationRecord {
+  id: string;
+  recipientId: string;
+  senderId: string;
+  senderName: string;
+  type: 'new_order';
+  orderId: string;
+  listingId: string;
+  listingTitle: string;
+  listingImageKey: ImageKey;
+  amount: number;
+  message: string;
+  read: boolean;
+  createdAt?: unknown;
 }
 
 export interface ConversationRecord {
@@ -191,13 +219,20 @@ export interface ChatMessageRecord {
   senderId: string;
   senderName: string;
   text: string;
-  kind: 'text' | 'offer' | 'meetup';
+  kind: 'text' | 'offer' | 'meetup' | 'order';
   offerAmount: number;
   createdAt?: unknown;
 }
 
+const INR_FORMATTER = new Intl.NumberFormat('en-IN', {
+  style: 'currency',
+  currency: 'INR',
+  maximumFractionDigits: 2,
+});
+
 export function formatPrice(amount: number): string {
-  return `$${amount.toFixed(amount % 1 === 0 ? 0 : 2)}`;
+  const rounded = Math.round(amount * 100) / 100;
+  return INR_FORMATTER.format(rounded).replace(/\.00$/, '');
 }
 
 export function sanitizeIdSegment(raw: string): string {
