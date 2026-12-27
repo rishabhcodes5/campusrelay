@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Analytics } from '@vercel/analytics/react';
 import {
   Bell,
   Heart,
@@ -1623,6 +1624,7 @@ export default function App() {
   return (
     <ErrorBoundary>
       <QuadMarketApp />
+      <Analytics />
     </ErrorBoundary>
   );
 }
