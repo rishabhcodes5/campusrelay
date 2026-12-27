@@ -4,8 +4,6 @@ import type { User } from 'firebase/auth';
 import { doc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType, parseFirestoreUserMessage } from '../lib/firebase';
 import { ProductMedia } from './ProductMedia';
-import { DEFAULT_DEMO_PROFILE, DEMO_USER_ID } from '../data/demoMarketplace';
-import type { DemoOrderWithItems } from '../data/demoMarketplace';
 import {
   BLUEPRINT_LIMITS,
   formatPrice,
@@ -34,21 +32,14 @@ interface CartDrawerProps {
   onClose: () => void;
   items: CartEntry[];
   user: User | null;
-  isDemo?: boolean;
-  activeUserId?: string | null;
   profile: UserProfile | null;
   onSignIn: () => Promise<void>;
-  onEnterDemo?: (name: string, email: string) => void;
   onUpdateQty: (itemId: string, delta: number) => void;
   onRemoveItem: (itemId: string) => void;
   onClearCart: () => Promise<void>;
   onViewOrders: () => void;
   onContactOrderSeller: (target: OrderedSellerTarget) => Promise<void>;
   onEnsureOrderChats?: (targets: OrderedSellerTarget[]) => Promise<void>;
-  onPlaceDemoOrder?: (
-    orderWithItems: DemoOrderWithItems,
-    sellerTargets: OrderedSellerTarget[]
-  ) => void;
   onOrderPlaced?: (sellerCount: number) => void;
 }
 
@@ -76,18 +67,14 @@ export function CartDrawer({
   onClose,
   items,
   user,
-  isDemo = false,
-  activeUserId,
   profile,
   onSignIn,
-  onEnterDemo,
   onUpdateQty,
   onRemoveItem,
   onClearCart,
   onViewOrders,
   onContactOrderSeller,
   onEnsureOrderChats,
-  onPlaceDemoOrder,
   onOrderPlaced,
 }: CartDrawerProps) {
   const [step, setStep] = useState<'cart' | 'checkout' | 'confirmed'>('cart');
@@ -113,8 +100,8 @@ export function CartDrawer({
   const [error, setError] = useState('');
   const [receipt, setReceipt] = useState<ConfirmedReceipt | null>(null);
 
-  const isSignedIn = Boolean(user || isDemo);
-  const uid = user?.uid || activeUserId || (isDemo ? DEMO_USER_ID : '');
+  const isSignedIn = Boolean(user);
+  const uid = user?.uid || '';
   const fulfillmentMethod: FulfillmentMethod = 'pickup';
   const campusAddress = 'Arrange in chat';
 
@@ -215,89 +202,6 @@ export function CartDrawer({
     // Prevent ordering own listing
     if (items.some((item) => item.sellerId === uid)) {
       setError('Remove your own listing from the bag before checking out.');
-      return;
-    }
-
-    // Local Demo Account order flow (zero Firestore auth errors, realistic receipt + chat)
-    if (isDemo) {
-      const orderId = `ord_demo_${Date.now().toString().slice(-5)}`;
-      const paymentReference =
-        paymentMethod === 'cod'
-          ? `COD-QM${Math.random().toString(36).slice(2, 7).toUpperCase()}`
-          : paymentMethod === 'upi'
-          ? `UPI-QM${Math.random().toString(36).slice(2, 7).toUpperCase()}`
-          : `CRD-QM${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
-      const paymentStatus: PaymentStatus =
-        paymentMethod === 'cod' ? 'pending_pickup' : 'verified_test';
-      const itemCount = items.reduce((s, i) => s + i.quantity, 0);
-
-      const sellerTargets: OrderedSellerTarget[] = items
-        .filter((i) => i.sellerId && i.sellerId !== uid)
-        .map((i) => ({
-          listingId: i.productId,
-          title: i.title,
-          price: i.price,
-          imageKey: i.imageKey,
-          sellerId: i.sellerId,
-          sellerName: i.sellerName,
-        }));
-
-      const orderWithItems: DemoOrderWithItems = {
-        order: {
-          id: orderId,
-          buyerId: uid,
-          buyerName: cleanName,
-          fulfillmentMethod,
-          campusAddress: cleanAddress,
-          phone: cleanPhone,
-          paymentMethod,
-          paymentStatus,
-          paymentReference,
-          promoCode: appliedPromo,
-          subtotal,
-          discount,
-          deliveryFee,
-          total,
-          itemCount,
-          status: 'confirmed',
-          dateLabel: 'Today',
-        },
-        items: items.map((i, idx) => ({
-          id: `dline_${Date.now()}_${idx}`,
-          productId: i.productId,
-          source: i.source,
-          title: i.title,
-          category: i.category,
-          price: i.price,
-          quantity: i.quantity,
-          variant: i.variant,
-          imageKey: i.imageKey,
-          sellerId: i.sellerId,
-          sellerName: i.sellerName,
-        })),
-      };
-
-      onPlaceDemoOrder?.(orderWithItems, sellerTargets);
-      setReceipt({
-        orderId,
-        paymentReference,
-        paymentStatus,
-        total,
-        subtotal,
-        discount,
-        deliveryFee,
-        fulfillmentMethod,
-        campusAddress: cleanAddress,
-        itemCount,
-        sellers: sellerTargets,
-      });
-      setCardNumber('');
-      setExpiry('');
-      setCvc('');
-      setUpiId('');
-      await onClearCart();
-      onOrderPlaced?.(sellerTargets.length);
-      setStep('confirmed');
       return;
     }
 
@@ -645,20 +549,6 @@ export function CartDrawer({
                     >
                       Sign in with Google
                     </button>
-                    {onEnterDemo && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onEnterDemo(
-                            DEFAULT_DEMO_PROFILE.displayName,
-                            DEFAULT_DEMO_PROFILE.campusEmail
-                          )
-                        }
-                        className="btn-ghost-kinetic rounded-md border border-[#2F4A3A] bg-[#FCF9F4] px-4 py-2 text-xs font-medium text-[#2F4A3A] hover:bg-[#E9EFEA]"
-                      >
-                        Try Demo Account
-                      </button>
-                    )}
                   </div>
                 </div>
               )}

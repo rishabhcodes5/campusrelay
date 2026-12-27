@@ -20,36 +20,32 @@ import type { ChatMessageRecord, ConversationRecord } from '../types/marketplace
 
 interface MessagesViewProps {
   user: User | null;
-  isDemo?: boolean;
   activeUserId?: string | null;
   conversations: ConversationRecord[];
   activeConversationId: string | null;
-  demoMessagesMap?: Record<string, ChatMessageRecord[]>;
+  localMessagesMap?: Record<string, ChatMessageRecord[]>;
   onSelectConversation: (id: string) => void;
-  onSendDemoMessage?: (
+  onSendLocalMessage?: (
     convId: string,
     kind: 'text' | 'offer' | 'meetup' | 'order',
     text: string,
     offerAmount: number
   ) => void;
-  onMarkDemoRead?: (convId: string) => void;
+  onMarkLocalRead?: (convId: string) => void;
   onSignIn: () => Promise<void>;
-  onEnterDemo?: (name: string, email: string) => void;
   onBrowseShop: () => void;
 }
 
 export function MessagesView({
   user,
-  isDemo = false,
   activeUserId,
   conversations,
   activeConversationId,
-  demoMessagesMap = {},
+  localMessagesMap = {},
   onSelectConversation,
-  onSendDemoMessage,
-  onMarkDemoRead,
+  onSendLocalMessage,
+  onMarkLocalRead,
   onSignIn,
-  onEnterDemo,
   onBrowseShop,
 }: MessagesViewProps) {
   const [messages, setMessages] = useState<ChatMessageRecord[]>([]);
@@ -67,7 +63,7 @@ export function MessagesView({
   const uid = user?.uid || activeUserId || null;
   const activeConv =
     conversations.find((c) => c.id === activeConversationId) || conversations[0] || null;
-  const isLocalConv = Boolean(isDemo || (activeConv && activeConv.id.startsWith('demo_')));
+  const isLocalConv = Boolean(activeConv && activeConv.id.startsWith('local_'));
 
   useEffect(() => {
     if (activeConversationId) {
@@ -82,7 +78,7 @@ export function MessagesView({
     }
 
     if (isLocalConv) {
-      setMessages(demoMessagesMap[activeConv.id] || []);
+      setMessages(localMessagesMap[activeConv.id] || []);
       return;
     }
 
@@ -105,13 +101,13 @@ export function MessagesView({
     );
 
     return unsubscribe;
-  }, [uid, activeConv?.id, isLocalConv, demoMessagesMap]);
+  }, [uid, activeConv?.id, isLocalConv, localMessagesMap]);
 
   useEffect(() => {
     if (!uid || !activeConv) return;
     if (activeConv.unreadFor === uid) {
       if (isLocalConv) {
-        onMarkDemoRead?.(activeConv.id);
+        onMarkLocalRead?.(activeConv.id);
         return;
       }
       void updateDoc(doc(db, 'conversations', activeConv.id), {
@@ -121,7 +117,7 @@ export function MessagesView({
         handleFirestoreError(err, OperationType.UPDATE, `conversations/${activeConv.id}`);
       });
     }
-  }, [uid, activeConv?.id, activeConv?.unreadFor, isLocalConv, onMarkDemoRead]);
+  }, [uid, activeConv?.id, activeConv?.unreadFor, isLocalConv, onMarkLocalRead]);
 
   // Only scroll inner message list after sending a message or switching conversations
   useEffect(() => {
@@ -144,7 +140,7 @@ export function MessagesView({
     shouldScrollBottomRef.current = true;
 
     if (isLocalConv) {
-      onSendDemoMessage?.(activeConv.id, kind, textToSend, numericOffer);
+      onSendLocalMessage?.(activeConv.id, kind, textToSend, numericOffer);
       setDraftText('');
       setOfferAmount('');
       setShowOfferRow(false);
@@ -211,7 +207,6 @@ export function MessagesView({
         title="Private campus chats"
         subtitle="Ask about condition, make an offer, and agree on a meetup spot—no phone numbers exchanged."
         onGoogleSignIn={onSignIn}
-        onEnterDemo={onEnterDemo || (() => {})}
       />
     );
   }
@@ -224,9 +219,7 @@ export function MessagesView({
             Chats
           </h1>
           <p className="mt-1 text-sm text-[#65594E]">
-            {isDemo
-              ? 'Demo preview — messages stay inside your browser.'
-              : 'Decide prices, pickup times, and meetup spots directly here.'}
+            Decide prices, pickup times, and meetup spots directly here.
           </p>
         </div>
         <div className="inline-flex items-center gap-1.5 rounded-lg border border-[#DDD3C4] bg-[#FCF9F4] px-3 py-1.5 text-xs text-[#65594E]">

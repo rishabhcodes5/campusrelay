@@ -45,6 +45,7 @@ export function IntroSplash({ onReveal, onDone }: IntroSplashProps) {
   const onDoneRef = useRef(onDone);
   const revealedRef = useRef(false);
   const doneRef = useRef(false);
+  const skipTriggerRef = useRef<(() => void) | null>(null);
 
   const [exiting, setExiting] = useState(false);
 
@@ -75,8 +76,9 @@ export function IntroSplash({ onReveal, onDone }: IntroSplashProps) {
     const triggerExit = () => {
       if (doneRef.current || cancelled) return;
       doneRef.current = true;
+      window.cancelAnimationFrame(rafId);
       triggerReveal();
-      // Give the mounted homepage one frame to paint behind the opaque ink veil
+      // Give the mounted homepage one frame to paint behind the current frame
       const t1 = window.setTimeout(() => {
         if (cancelled) return;
         setExiting(true);
@@ -84,11 +86,13 @@ export function IntroSplash({ onReveal, onDone }: IntroSplashProps) {
           if (cancelled) return;
           document.body.style.overflow = prevOverflow;
           onDoneRef.current();
-        }, 1050);
+        }, 700);
         timers.push(t2);
-      }, 120);
+      }, 60);
       timers.push(t1);
     };
+
+    skipTriggerRef.current = triggerExit;
 
     const canvas = canvasRef.current;
     if (!canvas) {
@@ -431,7 +435,8 @@ export function IntroSplash({ onReveal, onDone }: IntroSplashProps) {
     <div
       role="presentation"
       aria-label="CampusRelay intro animation"
-      className={`fixed inset-0 z-[100] bg-[#F7F3EB] transition-opacity duration-[1000ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+      onClick={() => skipTriggerRef.current?.()}
+      className={`fixed inset-0 z-[100] cursor-pointer select-none bg-[#F7F3EB] transition-opacity duration-[700ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
         exiting ? 'pointer-events-none opacity-0' : 'opacity-100'
       }`}
     >

@@ -54,17 +54,7 @@ import { CartDrawer } from './components/CartDrawer';
 import { SellListingView } from './components/SellListingView';
 import { MessagesView } from './components/MessagesView';
 import { AccountView } from './components/AccountView';
-import {
-  DEFAULT_DEMO_PROFILE,
-  DEMO_CONVERSATIONS,
-  DEMO_MESSAGES,
-  DEMO_NOTIFICATIONS,
-  DEMO_PURCHASES,
-  DEMO_SALES,
-  DEMO_USER_ID,
-  SAMPLE_STUDENT_LISTINGS,
-} from './data/demoMarketplace';
-import type { DemoOrderWithItems, DemoSaleRecord } from './data/demoMarketplace';
+import { SAMPLE_STUDENT_LISTINGS } from './data/demoMarketplace';
 import {
   BLUEPRINT_LIMITS,
   CATEGORIES,
@@ -153,15 +143,10 @@ function QuadMarketApp() {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
 
-  // Demo student account state (local preview alongside real Google Auth)
-  const [demoMode, setDemoMode] = useState(false);
-  const [demoProfile, setDemoProfile] = useState<UserProfile>(DEFAULT_DEMO_PROFILE);
-  const [demoListings, setDemoListings] = useState<StudentListing[]>(SAMPLE_STUDENT_LISTINGS);
-  const [demoPurchases, setDemoPurchases] = useState<DemoOrderWithItems[]>(DEMO_PURCHASES);
-  const [demoSales] = useState<DemoSaleRecord[]>(DEMO_SALES);
-  const [demoNotifications, setDemoNotifications] = useState<NotificationRecord[]>(DEMO_NOTIFICATIONS);
-  const [demoConversations, setDemoConversations] = useState<ConversationRecord[]>(DEMO_CONVERSATIONS);
-  const [demoMessagesMap, setDemoMessagesMap] = useState<Record<string, ChatMessageRecord[]>>(DEMO_MESSAGES);
+  // Sample catalog listings and local chat threads for sample items
+  const [sampleListings, setSampleListings] = useState<StudentListing[]>(SAMPLE_STUDENT_LISTINGS);
+  const [localConversations, setLocalConversations] = useState<ConversationRecord[]>([]);
+  const [localMessagesMap, setLocalMessagesMap] = useState<Record<string, ChatMessageRecord[]>>({});
 
   const [showIntro, setShowIntro] = useState(true);
   const [siteMounted, setSiteMounted] = useState(false);
@@ -198,8 +183,7 @@ function QuadMarketApp() {
   const toastTimerRef = useRef<number | null>(null);
   const catalogSectionRef = useRef<HTMLElement | null>(null);
 
-  const activeUid = user ? user.uid : demoMode ? DEMO_USER_ID : null;
-  const activeProfile = user ? profile : demoMode ? demoProfile : null;
+  const activeUid = user?.uid ?? null;
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -221,9 +205,6 @@ function QuadMarketApp() {
         setNotifications([]);
         return;
       }
-
-      // Real Google sign-in exits demo mode automatically
-      setDemoMode(false);
 
       try {
         const snap = await getDoc(doc(db, 'users', nextUser.uid));
@@ -359,21 +340,16 @@ function QuadMarketApp() {
   const conversations = useMemo(() => {
     const map = new Map<string, ConversationRecord>();
     [...buyerConvs, ...sellerConvs].forEach((c) => map.set(c.id, c));
-    const localThreads = demoMode
-      ? demoConversations
-      : demoConversations.filter((c) => user && (c.buyerId === user.uid || c.sellerId === user.uid));
+    const localThreads = localConversations.filter(
+      (c) => user && (c.buyerId === user.uid || c.sellerId === user.uid)
+    );
     localThreads.forEach((c) => map.set(c.id, c));
     return Array.from(map.values()).sort((a, b) => {
       const at = (a.updatedAt as { seconds?: number } | undefined)?.seconds ?? 0;
       const bt = (b.updatedAt as { seconds?: number } | undefined)?.seconds ?? 0;
       return bt - at;
     });
-  }, [buyerConvs, sellerConvs, demoConversations, demoMode, user]);
-
-  const activeNotifications = useMemo(
-    () => (demoMode ? demoNotifications : notifications),
-    [demoMode, demoNotifications, notifications]
-  );
+  }, [buyerConvs, sellerConvs, localConversations, user]);
 
   const unreadMessages = useMemo(() => {
     if (!activeUid) return 0;
@@ -381,50 +357,21 @@ function QuadMarketApp() {
   }, [conversations, activeUid]);
 
   const unreadNotifications = useMemo(
-    () => activeNotifications.filter((n) => !n.read).length,
-    [activeNotifications]
+    () => notifications.filter((n) => !n.read).length,
+    [notifications]
   );
 
   const handleSignIn = useCallback(async () => {
     try {
       await signInWithPopup(auth, googleProvider);
-      setDemoMode(false);
       showToast('Welcome back.');
     } catch {
       showToast('Sign-in was canceled.');
     }
   }, [showToast]);
 
-  const handleEnterDemo = useCallback(
-    (name: string, email: string) => {
-      const nextProfile: UserProfile = {
-        ...DEFAULT_DEMO_PROFILE,
-        displayName: name.trim().slice(0, BLUEPRINT_LIMITS.maxDisplayName) || DEFAULT_DEMO_PROFILE.displayName,
-        campusEmail: email.trim().slice(0, 160) || DEFAULT_DEMO_PROFILE.campusEmail,
-      };
-      setDemoProfile(nextProfile);
-      setDemoMode(true);
-      setSavedIds((prev) => {
-        if (prev.length > 0) return prev;
-        const seeded = ['sample-elec-headphones', 'sample-bike-commuter'];
-        writeLocalWishlist(seeded);
-        return seeded;
-      });
-      setView('account');
-      showToast(`Signed into demo account as ${nextProfile.displayName}.`);
-    },
-    [showToast]
-  );
-
-  const handleExitDemo = useCallback(() => {
-    setDemoMode(false);
-    setView('home');
-    showToast('Exited demo account.');
-  }, [showToast]);
-
   const handleSignOut = useCallback(async () => {
     await signOut(auth);
-    setDemoMode(false);
     setView('home');
     showToast('Signed out.');
   }, [showToast]);
@@ -622,34 +569,34 @@ function QuadMarketApp() {
     }
   }, [cartItems, user]);
 
-  const handleSendDemoMessage = useCallback(
+  const handleSendLocalMessage = useCallback(
     (
       convId: string,
       kind: 'text' | 'offer' | 'meetup' | 'order',
       text: string,
       offerAmount: number
     ) => {
-      if (!activeUid) return;
-      const senderName = activeProfile?.displayName || user?.displayName || 'Aarav Sharma';
+      if (!user) return;
+      const senderName = profile?.displayName || user.displayName || 'Student';
       const msg: ChatMessageRecord = {
-        id: `dmsg_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
-        senderId: activeUid,
+        id: `lmsg_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        senderId: user.uid,
         senderName,
         text,
         kind,
         offerAmount,
       };
-      setDemoMessagesMap((prev) => ({
+      setLocalMessagesMap((prev) => ({
         ...prev,
         [convId]: [...(prev[convId] || []), msg],
       }));
-      setDemoConversations((prev) =>
+      setLocalConversations((prev) =>
         prev.map((c) =>
           c.id === convId
             ? {
                 ...c,
                 lastMessageText: text.slice(0, BLUEPRINT_LIMITS.maxLastMessage),
-                lastMessageSenderId: activeUid,
+                lastMessageSenderId: user.uid,
                 lastOfferAmount: offerAmount > 0 ? offerAmount : c.lastOfferAmount,
                 unreadFor: '',
               }
@@ -657,11 +604,11 @@ function QuadMarketApp() {
         )
       );
     },
-    [activeUid, activeProfile?.displayName, user?.displayName]
+    [user, profile?.displayName]
   );
 
-  const handleMarkDemoRead = useCallback((convId: string) => {
-    setDemoConversations((prev) =>
+  const handleMarkLocalRead = useCallback((convId: string) => {
+    setLocalConversations((prev) =>
       prev.map((c) => (c.id === convId ? { ...c, unreadFor: '' } : c))
     );
   }, []);
@@ -678,16 +625,16 @@ function QuadMarketApp() {
       },
       initialOrderMessage?: string
     ): string | null => {
-      if (!activeUid) return null;
-      const convId = `demo_conv_${sanitizeIdSegment(activeUid)}_${sanitizeIdSegment(target.listingId)}`.slice(0, 120);
-      const buyerName = activeProfile?.displayName || user?.displayName || 'Aarav Sharma';
+      if (!user) return null;
+      const convId = `local_conv_${sanitizeIdSegment(user.uid)}_${sanitizeIdSegment(target.listingId)}`.slice(0, 120);
+      const buyerName = profile?.displayName || user.displayName || 'Student';
 
-      setDemoConversations((prev) => {
-        const exists = prev.find((c) => c.id === convId || (c.listingId === target.listingId && c.buyerId === activeUid));
+      setLocalConversations((prev) => {
+        const exists = prev.find((c) => c.id === convId || (c.listingId === target.listingId && c.buyerId === user.uid));
         if (exists) {
           return prev.map((c) =>
             c.id === exists.id && initialOrderMessage
-              ? { ...c, lastMessageText: initialOrderMessage.slice(0, BLUEPRINT_LIMITS.maxLastMessage), lastMessageSenderId: activeUid }
+              ? { ...c, lastMessageText: initialOrderMessage.slice(0, BLUEPRINT_LIMITS.maxLastMessage), lastMessageSenderId: user.uid }
               : c
           );
         }
@@ -697,14 +644,14 @@ function QuadMarketApp() {
           listingTitle: target.title.slice(0, BLUEPRINT_LIMITS.maxTitle),
           listingPrice: target.price,
           listingImageKey: target.imageKey,
-          buyerId: activeUid,
+          buyerId: user.uid,
           buyerName,
           sellerId: target.sellerId,
           sellerName: target.sellerName.slice(0, BLUEPRINT_LIMITS.maxDisplayName),
           lastMessageText: initialOrderMessage
             ? initialOrderMessage.slice(0, BLUEPRINT_LIMITS.maxLastMessage)
             : '',
-          lastMessageSenderId: initialOrderMessage ? activeUid : '',
+          lastMessageSenderId: initialOrderMessage ? user.uid : '',
           lastOfferAmount: 0,
           unreadFor: '',
         };
@@ -713,14 +660,14 @@ function QuadMarketApp() {
 
       if (initialOrderMessage) {
         const msg: ChatMessageRecord = {
-          id: `dmsg_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
-          senderId: activeUid,
+          id: `lmsg_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+          senderId: user.uid,
           senderName: buyerName,
           text: initialOrderMessage,
           kind: 'order',
           offerAmount: 0,
         };
-        setDemoMessagesMap((prev) => ({
+        setLocalMessagesMap((prev) => ({
           ...prev,
           [convId]: [...(prev[convId] || []), msg],
         }));
@@ -728,7 +675,7 @@ function QuadMarketApp() {
 
       return convId;
     },
-    [activeUid, activeProfile?.displayName, user?.displayName]
+    [user, profile?.displayName]
   );
 
   // Shared helper: creates (if missing) a privacy-safe conversation between buyer & seller
@@ -744,18 +691,18 @@ function QuadMarketApp() {
       },
       initialOrderMessage?: string
     ): Promise<string | null> => {
-      if (!activeUid) {
+      if (!user) {
         setView('account');
-        showToast('Sign in or enter Demo Account to chat with sellers.');
+        showToast('Sign in with Google to chat with sellers.');
         return null;
       }
-      if (target.sellerId === activeUid) {
+      if (target.sellerId === user.uid) {
         showToast('That’s your own listing.');
         return null;
       }
 
-      // Use local demo thread when in Demo Mode OR when messaging a sample listing
-      if (demoMode || target.listingId.startsWith('sample-')) {
+      // Use a local thread when messaging a sample catalog listing
+      if (target.listingId.startsWith('sample-')) {
         return createLocalConversation(target, initialOrderMessage);
       }
 
@@ -823,7 +770,7 @@ function QuadMarketApp() {
         return null;
       }
     },
-    [activeUid, demoMode, createLocalConversation, profile, showToast, user]
+    [createLocalConversation, profile, showToast, user]
   );
 
   const handleMessageSeller = useCallback(
@@ -883,29 +830,6 @@ function QuadMarketApp() {
     [ensureConversation]
   );
 
-  const handlePlaceDemoOrder = useCallback(
-    (
-      orderWithItems: DemoOrderWithItems,
-      sellerTargets: {
-        listingId: string;
-        title: string;
-        price: number;
-        imageKey: ImageKey;
-        sellerId: string;
-        sellerName: string;
-      }[]
-    ) => {
-      setDemoPurchases((prev) => [orderWithItems, ...prev]);
-      sellerTargets.forEach((target) => {
-        createLocalConversation(
-          target,
-          `Hi ${target.sellerName}! I just placed an order for "${target.title}". Where and when on campus should we meet to exchange it?`
-        );
-      });
-    },
-    [createLocalConversation]
-  );
-
   const handleContactOrderLineSeller = useCallback(
     async (line: OrderLineItem) => {
       if (!line.sellerId) return;
@@ -921,126 +845,40 @@ function QuadMarketApp() {
     [handleContactOrderSeller]
   );
 
-  const handleMarkNotificationRead = useCallback(
-    async (notifId: string) => {
-      if (demoMode || notifId.startsWith('ntf_demo_')) {
-        setDemoNotifications((prev) =>
-          prev.map((n) => (n.id === notifId ? { ...n, read: true } : n))
-        );
-        return;
-      }
-      try {
-        await updateDoc(doc(db, 'notifications', notifId), {
-          read: true,
-        });
-      } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `notifications/${notifId}`);
-      }
-    },
-    [demoMode]
-  );
+  const handleMarkNotificationRead = useCallback(async (notifId: string) => {
+    try {
+      await updateDoc(doc(db, 'notifications', notifId), {
+        read: true,
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `notifications/${notifId}`);
+    }
+  }, []);
 
-  const handleDeleteNotification = useCallback(
-    async (notifId: string) => {
-      if (demoMode || notifId.startsWith('ntf_demo_')) {
-        setDemoNotifications((prev) => prev.filter((n) => n.id !== notifId));
-        return;
-      }
-      try {
-        await deleteDoc(doc(db, 'notifications', notifId));
-      } catch (err) {
-        handleFirestoreError(err, OperationType.DELETE, `notifications/${notifId}`);
-      }
-    },
-    [demoMode]
-  );
+  const handleDeleteNotification = useCallback(async (notifId: string) => {
+    try {
+      await deleteDoc(doc(db, 'notifications', notifId));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `notifications/${notifId}`);
+    }
+  }, []);
 
   const handleOpenNotificationChat = useCallback(
     async (notif: NotificationRecord) => {
       if (!notif.read) {
         void handleMarkNotificationRead(notif.id);
       }
-      if (demoMode || notif.id.startsWith('ntf_demo_')) {
-        const match = demoConversations.find((c) => c.listingId === notif.listingId);
-        if (match) {
-          setActiveConversationId(match.id);
-          setView('messages');
-          return;
-        }
-        const convId = `demo_conv_${sanitizeIdSegment(notif.listingId)}`;
-        setDemoConversations((prev) => [
-          {
-            id: convId,
-            listingId: notif.listingId,
-            listingTitle: notif.listingTitle,
-            listingPrice: notif.amount,
-            listingImageKey: notif.listingImageKey,
-            buyerId: notif.senderId,
-            buyerName: notif.senderName,
-            sellerId: DEMO_USER_ID,
-            sellerName: demoProfile.displayName,
-            lastMessageText: notif.message.slice(0, BLUEPRINT_LIMITS.maxLastMessage),
-            lastMessageSenderId: notif.senderId,
-            lastOfferAmount: 0,
-            unreadFor: '',
-          },
-          ...prev,
-        ]);
-        setActiveConversationId(convId);
-        setView('messages');
-        return;
-      }
       const convId = buildConversationId(notif.senderId, notif.recipientId, notif.listingId);
       setActiveConversationId(convId);
       setView('messages');
     },
-    [handleMarkNotificationRead, demoMode, demoConversations, demoProfile.displayName]
+    [handleMarkNotificationRead]
   );
-
-  const handleOpenSaleChat = useCallback(
-    (sale: DemoSaleRecord) => {
-      const existing = demoConversations.find(
-        (c) => c.listingId === sale.listingId || c.buyerId === sale.buyerId
-      );
-      if (existing) {
-        setActiveConversationId(existing.id);
-        setView('messages');
-        return;
-      }
-      const convId = `demo_sale_${sanitizeIdSegment(sale.id)}`;
-      setDemoConversations((prev) => [
-        {
-          id: convId,
-          listingId: sale.listingId,
-          listingTitle: sale.listingTitle,
-          listingPrice: sale.amount,
-          listingImageKey: sale.listingImageKey,
-          buyerId: sale.buyerId,
-          buyerName: sale.buyerName,
-          sellerId: DEMO_USER_ID,
-          sellerName: demoProfile.displayName,
-          lastMessageText: `Order ${sale.orderId} · Open chat to arrange the handover.`,
-          lastMessageSenderId: sale.buyerId,
-          lastOfferAmount: 0,
-          unreadFor: '',
-        },
-        ...prev,
-      ]);
-      setView('messages');
-      setActiveConversationId(convId);
-    },
-    [demoConversations, demoProfile.displayName]
-  );
-
-  const handleCreateDemoListing = useCallback((listing: StudentListing) => {
-    setDemoListings((prev) => [listing, ...prev]);
-    setPhotoVersion((v) => v + 1);
-  }, []);
 
   const handleUpdateListingStatus = useCallback(
     async (listingId: string, status: ListingStatus) => {
       if (listingId.startsWith('sample-')) {
-        setDemoListings((prev) =>
+        setSampleListings((prev) =>
           prev.map((lst) => (lst.id === listingId ? { ...lst, status } : lst))
         );
         if (selectedProduct?.id === listingId) {
@@ -1075,7 +913,7 @@ function QuadMarketApp() {
       if (listingId.startsWith('sample-')) {
         removeListingImages(listingId);
         setPhotoVersion((v) => v + 1);
-        setDemoListings((prev) => prev.filter((lst) => lst.id !== listingId));
+        setSampleListings((prev) => prev.filter((lst) => lst.id !== listingId));
         if (selectedProduct?.id === listingId) {
           setSelectedProduct(null);
           setView('shop');
@@ -1107,11 +945,11 @@ function QuadMarketApp() {
   const allListingsMerged = useMemo(() => {
     void photoVersion;
     const photoMap = readUploadedImagesMap();
-    return [...listings, ...demoListings].map((lst) => ({
+    return [...listings, ...sampleListings].map((lst) => ({
       ...lst,
       imageUrls: lst.imageUrls?.length ? lst.imageUrls : photoMap[lst.id],
     }));
-  }, [listings, demoListings, photoVersion]);
+  }, [listings, sampleListings, photoVersion]);
 
   const allCatalog = useMemo(
     () => allListingsMerged.map(listingToCatalogItem),
@@ -1264,14 +1102,14 @@ function QuadMarketApp() {
                 </button>
               </div>
 
-              {!activeUid && (
+              {!user && (
                 <div className="mt-5">
                   <button
                     type="button"
                     onClick={() => handleNavigate('account')}
                     className="text-xs font-medium text-[#2F4A3A] underline decoration-[#2F4A3A]/40 underline-offset-4 transition-colors hover:decoration-[#2F4A3A]"
                   >
-                    Sign in or try the Demo Student Account →
+                    Sign in with Google →
                   </button>
                 </div>
               )}
@@ -1509,14 +1347,10 @@ function QuadMarketApp() {
             <div className="animate-view-switch">
               <SellListingView
                 user={user}
-                isDemo={demoMode}
-                demoProfile={demoProfile}
                 onSignIn={handleSignIn}
-                onEnterDemo={handleEnterDemo}
-                onCreateDemoListing={handleCreateDemoListing}
                 onCreated={async () => {
                   setPhotoVersion((v) => v + 1);
-                  if (!demoMode) await loadListings();
+                  await loadListings();
                   showToast('Your listing is live on Shop.');
                   setView('shop');
                 }}
@@ -1528,16 +1362,14 @@ function QuadMarketApp() {
             <div className="animate-view-switch">
               <MessagesView
                 user={user}
-                isDemo={demoMode}
                 activeUserId={activeUid}
                 conversations={conversations}
                 activeConversationId={activeConversationId}
-                demoMessagesMap={demoMessagesMap}
+                localMessagesMap={localMessagesMap}
                 onSelectConversation={setActiveConversationId}
-                onSendDemoMessage={handleSendDemoMessage}
-                onMarkDemoRead={handleMarkDemoRead}
+                onSendLocalMessage={handleSendLocalMessage}
+                onMarkLocalRead={handleMarkLocalRead}
                 onSignIn={handleSignIn}
-                onEnterDemo={handleEnterDemo}
                 onBrowseShop={() => handleNavigate('shop')}
               />
             </div>
@@ -1547,24 +1379,13 @@ function QuadMarketApp() {
             <div className="animate-view-switch">
               <AccountView
                 user={user}
-                isDemo={demoMode}
-                profile={activeProfile}
+                profile={profile}
                 myListings={myListings}
                 wishlistedItems={wishlistedItems}
-                notifications={activeNotifications}
-                demoPurchases={demoPurchases}
-                demoSales={demoSales}
+                notifications={notifications}
                 onSignIn={handleSignIn}
                 onSignOut={handleSignOut}
-                onEnterDemo={handleEnterDemo}
-                onExitDemo={handleExitDemo}
-                onProfileSaved={(next) => {
-                  if (demoMode) {
-                    setDemoProfile(next);
-                  } else {
-                    setProfile(next);
-                  }
-                }}
+                onProfileSaved={setProfile}
                 onUpdateListingStatus={handleUpdateListingStatus}
                 onDeleteListing={handleDeleteListing}
                 onToggleSave={handleToggleSave}
@@ -1573,7 +1394,6 @@ function QuadMarketApp() {
                 onDeleteNotification={handleDeleteNotification}
                 onOpenNotificationChat={handleOpenNotificationChat}
                 onContactOrderSeller={handleContactOrderLineSeller}
-                onOpenSaleChat={handleOpenSaleChat}
                 onGoSell={() => handleNavigate('sell')}
                 onGoShop={() => handleNavigate('shop')}
               />
@@ -1589,18 +1409,14 @@ function QuadMarketApp() {
         onClose={() => setCartOpen(false)}
         items={cartItems}
         user={user}
-        isDemo={demoMode}
-        activeUserId={activeUid}
-        profile={activeProfile}
+        profile={profile}
         onSignIn={handleSignIn}
-        onEnterDemo={handleEnterDemo}
         onUpdateQty={handleUpdateQty}
         onRemoveItem={handleRemoveCartItem}
         onClearCart={handleClearCart}
         onViewOrders={() => handleNavigate('account')}
         onContactOrderSeller={handleContactOrderSeller}
         onEnsureOrderChats={handleEnsureOrderChats}
-        onPlaceDemoOrder={handlePlaceDemoOrder}
         onOrderPlaced={() => {
           showToast('Order placed — the seller has been notified.');
         }}

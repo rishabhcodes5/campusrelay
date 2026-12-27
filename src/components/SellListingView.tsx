@@ -8,7 +8,6 @@ import { ToggleSwitch } from './ToggleSwitch';
 import { CATEGORY_IMAGE_KEYS } from '../data/storeCatalog';
 import { ALLOWED_DETAIL_KEYS, CATEGORY_QUESTIONS } from '../data/categoryQuestions';
 import type { ListingDetailKey } from '../data/categoryQuestions';
-import { DEMO_USER_ID } from '../data/demoMarketplace';
 import { compressImageFile, saveListingImages } from '../lib/listingImages';
 import { BLUEPRINT_LIMITS, CATEGORIES, CATEGORY_LABELS } from '../types/marketplace';
 import type {
@@ -16,29 +15,19 @@ import type {
   ImageKey,
   ItemCondition,
   ListingDetails,
-  StudentListing,
-  UserProfile,
 } from '../types/marketplace';
 
 const MAX_PHOTOS = 4;
 
 interface SellListingViewProps {
   user: User | null;
-  isDemo?: boolean;
-  demoProfile?: UserProfile | null;
   onSignIn: () => Promise<void>;
-  onEnterDemo?: (name: string, email: string) => void;
-  onCreateDemoListing?: (listing: StudentListing) => void;
   onCreated: () => void;
 }
 
 export function SellListingView({
   user,
-  isDemo = false,
-  demoProfile,
   onSignIn,
-  onEnterDemo,
-  onCreateDemoListing,
   onCreated,
 }: SellListingViewProps) {
   const [title, setTitle] = useState('');
@@ -120,7 +109,7 @@ export function SellListingView({
     e.preventDefault();
     setError('');
 
-    if (!user && !isDemo) {
+    if (!user) {
       await onSignIn();
       return;
     }
@@ -164,40 +153,6 @@ export function SellListingView({
     }
 
     const fallbackKey: ImageKey = CATEGORY_IMAGE_KEYS[category]?.[0]?.key || 'books_textbooks';
-
-    if (isDemo) {
-      const demoId = `sample-demo-${Date.now()}`;
-      saveListingImages(demoId, uploadedPhotos);
-      const demoListing: StudentListing = {
-        id: demoId,
-        sellerId: DEMO_USER_ID,
-        sellerName: (demoProfile?.displayName || 'Aarav Sharma').slice(
-          0,
-          BLUEPRINT_LIMITS.maxDisplayName
-        ),
-        title: cleanTitle,
-        description: cleanDesc,
-        category,
-        condition,
-        price: Math.round(parsedPrice * 100) / 100,
-        originalPrice: Math.round(parsedOriginal * 100) / 100,
-        campusLocation: 'Arrange in chat',
-        imageKey: fallbackKey,
-        imageUrls: uploadedPhotos,
-        status: 'available',
-        negotiable,
-        details: sanitizedDetails,
-      };
-      onCreateDemoListing?.(demoListing);
-      setTitle('');
-      setPrice('');
-      setOriginalPrice('');
-      setDescription('');
-      setDetails({});
-      setUploadedPhotos([]);
-      onCreated();
-      return;
-    }
 
     const listingId = `lst_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const sellerName = (user?.displayName || user?.email?.split('@')[0] || 'Student').slice(
@@ -244,13 +199,12 @@ export function SellListingView({
     }
   };
 
-  if (!user && !isDemo) {
+  if (!user) {
     return (
       <LoginView
         title="Turn unused gear into cash"
         subtitle="Sign in to upload photos, share honest details, and connect directly with students ready to buy."
         onGoogleSignIn={onSignIn}
-        onEnterDemo={onEnterDemo || (() => {})}
       />
     );
   }
@@ -263,7 +217,7 @@ export function SellListingView({
     <section className="animate-view-switch mx-auto max-w-3xl px-4 py-8 sm:px-6 sm:py-12">
       <div>
         <p className="text-xs font-medium tracking-wide text-[#8C6A43]">
-          {isDemo ? 'New listing · Demo mode' : 'New listing'}
+          New listing
         </p>
         <h1 className="mt-2 font-display text-2xl font-semibold tracking-tight text-[#2B241E] sm:text-3xl [text-wrap:balance]">
           List an item for sale

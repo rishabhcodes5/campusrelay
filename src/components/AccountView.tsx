@@ -23,7 +23,6 @@ import {
 import { db, handleFirestoreError, OperationType, parseFirestoreUserMessage } from '../lib/firebase';
 import { ProductMedia } from './ProductMedia';
 import { LoginView } from './LoginView';
-import type { DemoOrderWithItems, DemoSaleRecord } from '../data/demoMarketplace';
 import {
   BLUEPRINT_LIMITS,
   CATEGORY_LABELS,
@@ -41,17 +40,12 @@ import type {
 
 interface AccountViewProps {
   user: User | null;
-  isDemo?: boolean;
   profile: UserProfile | null;
   myListings: StudentListing[];
   wishlistedItems: CatalogItem[];
   notifications: NotificationRecord[];
-  demoPurchases?: DemoOrderWithItems[];
-  demoSales?: DemoSaleRecord[];
   onSignIn: () => Promise<void>;
   onSignOut: () => Promise<void>;
-  onEnterDemo?: (name: string, email: string) => void;
-  onExitDemo?: () => void;
   onProfileSaved: (next: UserProfile) => void;
   onUpdateListingStatus: (listingId: string, status: ListingStatus) => Promise<void>;
   onDeleteListing: (listingId: string) => Promise<void>;
@@ -61,24 +55,18 @@ interface AccountViewProps {
   onDeleteNotification: (notifId: string) => Promise<void>;
   onOpenNotificationChat: (notif: NotificationRecord) => Promise<void>;
   onContactOrderSeller: (line: OrderLineItem) => Promise<void>;
-  onOpenSaleChat?: (sale: DemoSaleRecord) => void;
   onGoSell: () => void;
   onGoShop: () => void;
 }
 
 export function AccountView({
   user,
-  isDemo = false,
   profile,
   myListings,
   wishlistedItems,
   notifications,
-  demoPurchases = [],
-  demoSales = [],
   onSignIn,
   onSignOut,
-  onEnterDemo,
-  onExitDemo,
   onProfileSaved,
   onUpdateListingStatus,
   onDeleteListing,
@@ -88,7 +76,6 @@ export function AccountView({
   onDeleteNotification,
   onOpenNotificationChat,
   onContactOrderSeller,
-  onOpenSaleChat,
   onGoSell,
   onGoShop,
 }: AccountViewProps) {
@@ -113,20 +100,9 @@ export function AccountView({
     setMajor(profile?.major || '');
     setCampusYear(profile?.campusYear || '');
     setPhone(profile?.phone || '');
-  }, [profile, user, isDemo]);
+  }, [profile, user]);
 
   useEffect(() => {
-    if (isDemo) {
-      setOrders(demoPurchases.map((p) => p.order));
-      const nextMap: Record<string, OrderLineItem[]> = {};
-      demoPurchases.forEach((p) => {
-        nextMap[p.order.id] = p.items;
-      });
-      setOrderItemsMap(nextMap);
-      setOrdersLoading(false);
-      return;
-    }
-
     if (!user) {
       setOrders([]);
       return;
@@ -153,7 +129,7 @@ export function AccountView({
       .finally(() => {
         setOrdersLoading(false);
       });
-  }, [user, isDemo, demoPurchases]);
+  }, [user]);
 
   const toggleOrderItems = async (orderId: string) => {
     if (expandedOrderId === orderId) {
@@ -161,7 +137,7 @@ export function AccountView({
       return;
     }
     setExpandedOrderId(orderId);
-    if (isDemo || orderItemsMap[orderId]) return;
+    if (orderItemsMap[orderId]) return;
 
     const path = `orders/${orderId}/items`;
     try {
@@ -175,14 +151,12 @@ export function AccountView({
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user && !isDemo) return;
+    if (!user) return;
     setSavingProfile(true);
     setProfileNotice('');
 
-    const uid = user ? user.uid : profile?.uid || 'demo-student-aarav';
-    const campusEmail = user
-      ? (user.email || 'student@college.edu').slice(0, 160)
-      : (profile?.campusEmail || 'aarav.sharma@campus.edu').slice(0, 160);
+    const uid = user.uid;
+    const campusEmail = (user.email || 'student@college.edu').slice(0, 160);
 
     const payload: UserProfile = {
       uid,
@@ -193,13 +167,6 @@ export function AccountView({
       phone: phone.trim().slice(0, BLUEPRINT_LIMITS.maxPhone),
       dormAddress: '',
     };
-
-    if (isDemo) {
-      onProfileSaved(payload);
-      setProfileNotice('Saved locally in demo mode.');
-      setSavingProfile(false);
-      return;
-    }
 
     try {
       await setDoc(doc(db, 'users', uid), {
@@ -220,31 +187,34 @@ export function AccountView({
     }
   };
 
-  if (!user && !isDemo) {
-    return (
-      <LoginView
-        onGoogleSignIn={onSignIn}
-        onEnterDemo={onEnterDemo || (() => {})}
-      />
-    );
+  if (!user) {
+    return <LoginView onGoogleSignIn={onSignIn} />;
   }
 
   const totalSpent = orders.reduce((sum, o) => sum + (o.total || 0), 0);
-  const salesList = isDemo ? demoSales : [];
-  const totalEarned = salesList.reduce((sum, s) => sum + (s.amount || 0), 0);
+  const salesList: Array<{
+    id: string;
+    orderId: string;
+    dateLabel: string;
+    listingTitle: string;
+    listingImageKey: CatalogItem['imageKey'];
+    buyerName: string;
+    status: string;
+    paymentStatus: string;
+    amount: number;
+  }> = [];
+  const totalEarned = 0;
   const activeCount = myListings.filter((l) => l.status !== 'sold').length;
   const soldCount = myListings.filter((l) => l.status === 'sold').length;
-  const displayEmail = user?.email || profile?.campusEmail || 'aarav.sharma@campus.edu';
+  const displayEmail = user.email || profile?.campusEmail || '';
 
   return (
     <section className="animate-view-switch mx-auto max-w-5xl px-4 py-7 sm:px-6 sm:py-12 lg:px-8">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#DDD3C4] pb-5 sm:pb-6">
         <div>
-          <p className="text-xs font-medium text-[#8C6A43]">
-            {isDemo ? 'Demo student account · local preview' : 'Student account'}
-          </p>
+          <p className="text-xs font-medium text-[#8C6A43]">Student account</p>
           <h1 className="mt-1 font-display text-3xl font-semibold tracking-tight text-[#2B241E]">
-            {profile?.displayName || user?.displayName || 'Student'}
+            {profile?.displayName || user.displayName || 'Student'}
           </h1>
           <p className="mt-1 text-sm text-[#65594E]">
             {displayEmail}
@@ -254,17 +224,11 @@ export function AccountView({
         </div>
         <button
           type="button"
-          onClick={() => {
-            if (isDemo && onExitDemo) {
-              onExitDemo();
-            } else {
-              void onSignOut();
-            }
-          }}
+          onClick={() => void onSignOut()}
           className="btn-ghost-kinetic inline-flex items-center gap-2 rounded-md border border-[#DDD3C4] bg-[#FCF9F4] px-4 py-2 text-xs font-medium text-[#2B241E] hover:border-[#2F4A3A]"
         >
           <LogOut className="h-3.5 w-3.5" />
-          {isDemo ? 'Exit demo' : 'Sign out'}
+          Sign out
         </button>
       </div>
 
@@ -705,14 +669,6 @@ export function AccountView({
                     <span className="font-mono text-sm font-semibold tabular-nums text-[#2B5B3F]">
                       +{formatPrice(sale.amount)}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => onOpenSaleChat?.(sale)}
-                      className="btn-ghost-kinetic inline-flex items-center gap-1.5 rounded-md border border-[#2F4A3A]/40 bg-[#FCF9F4] px-3 py-1.5 text-xs font-medium text-[#2F4A3A] hover:bg-[#E9EFEA]"
-                    >
-                      <MessageSquare className="h-3.5 w-3.5" />
-                      Open chat
-                    </button>
                   </div>
                 </div>
               ))}
