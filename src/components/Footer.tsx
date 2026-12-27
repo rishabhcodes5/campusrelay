@@ -8,7 +8,7 @@ interface FooterProps {
 
 export function Footer({ onNavigate, onSelectCategory }: FooterProps) {
   return (
-    <footer className="mt-16 border-t border-[#DDD3C4]/85 bg-[#FCF9F4]/90 backdrop-blur-md sm:mt-20">
+    <footer className="mt-14 border-t border-[#DDD3C4]/85 bg-[#FCF9F4]/92 pb-20 backdrop-blur-md sm:mt-20 md:pb-0">
       <div className="mx-auto grid max-w-7xl grid-cols-1 gap-8 px-4 py-12 sm:grid-cols-2 sm:gap-10 sm:px-6 lg:grid-cols-4 lg:px-8">
         <div>
           <p className="font-brand text-xl font-extrabold tracking-[-0.03em] text-[#2B241E]">

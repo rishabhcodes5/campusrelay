@@ -41,6 +41,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
 import { IntroSplash } from './components/IntroSplash';
+import { MobileBottomNav } from './components/MobileBottomNav';
 import { ToggleSwitch } from './components/ToggleSwitch';
 import {
   FlyingCartOverlay,
@@ -1145,7 +1146,7 @@ function QuadMarketApp() {
                   <button
                     type="button"
                     onClick={() => switchCategoryTab('all')}
-                    className={`btn-tab-pill shrink-0 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-medium ${
+                    className={`btn-tab-pill min-h-[40px] shrink-0 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-medium sm:min-h-0 ${
                       selectedCategory === 'all' && !onlyWishlist
                         ? 'is-active bg-[#2F4A3A] text-white shadow-[0_3px_10px_-3px_rgba(47,74,58,0.45)]'
                         : 'text-[#65594E] hover:bg-[#ECE4D7] hover:text-[#2B241E]'
@@ -1158,7 +1159,7 @@ function QuadMarketApp() {
                       key={cat.id}
                       type="button"
                       onClick={() => switchCategoryTab(cat.id)}
-                      className={`btn-tab-pill shrink-0 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-medium ${
+                      className={`btn-tab-pill min-h-[40px] shrink-0 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-medium sm:min-h-0 ${
                         selectedCategory === cat.id && !onlyWishlist
                           ? 'is-active bg-[#2F4A3A] text-white shadow-[0_3px_10px_-3px_rgba(47,74,58,0.45)]'
                           : 'text-[#65594E] hover:bg-[#ECE4D7] hover:text-[#2B241E]'
@@ -1170,7 +1171,7 @@ function QuadMarketApp() {
                   <button
                     type="button"
                     onClick={() => switchCategoryTab('saved')}
-                    className={`btn-tab-pill inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3.5 py-2 text-xs font-medium ${
+                    className={`btn-tab-pill inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3.5 py-2 text-xs font-medium sm:min-h-0 ${
                       onlyWishlist
                         ? 'is-active border-[#8E352E]/30 bg-[#8E352E]/10 text-[#8E352E]'
                         : 'border-transparent text-[#65594E] hover:bg-[#ECE4D7] hover:text-[#2B241E]'
@@ -1190,14 +1191,14 @@ function QuadMarketApp() {
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder="Search items, brands..."
                       aria-label="Search listed items"
-                      className="w-full rounded-lg border border-[#DDD3C4] bg-[#FCF9F4] py-2 pl-9 pr-3 text-sm text-[#2B241E]"
+                      className="min-h-[42px] w-full rounded-lg border border-[#DDD3C4] bg-[#FCF9F4] py-2 pl-9 pr-3 text-base text-[#2B241E] sm:min-h-0 sm:text-sm"
                     />
                   </div>
                   <select
                     aria-label="Sort products"
                     value={sortBy}
                     onChange={(e) => setSortBy(e.target.value as 'featured' | 'price-asc' | 'price-desc')}
-                    className="rounded-lg border border-[#DDD3C4] bg-[#FCF9F4] px-3 py-2 text-xs font-medium text-[#2B241E] hover:border-[#2F4A3A]"
+                    className="min-h-[42px] rounded-lg border border-[#DDD3C4] bg-[#FCF9F4] px-3 py-2 text-xs font-medium text-[#2B241E] hover:border-[#2F4A3A] sm:min-h-0"
                   >
                     <option value="featured">Newest</option>
                     <option value="price-asc">Low to high</option>
@@ -1404,6 +1405,13 @@ function QuadMarketApp() {
         <Footer onNavigate={handleNavigate} onSelectCategory={handleSelectCategory} />
       </div>
 
+      <MobileBottomNav
+        currentView={view}
+        onNavigate={handleNavigate}
+        unreadMessages={unreadMessages}
+        unreadNotifications={unreadNotifications}
+      />
+
       <CartDrawer
         open={cartOpen}
         onClose={() => setCartOpen(false)}
@@ -1439,7 +1447,7 @@ function QuadMarketApp() {
         <div
           role="status"
           aria-live="polite"
-          className="animate-toast-up fixed bottom-6 left-1/2 z-50 rounded-lg bg-[#2B241E] px-4 py-2.5 text-sm font-medium text-white shadow-[0_12px_28px_-10px_rgba(43,36,30,0.45)]"
+          className="animate-toast-up fixed bottom-20 left-1/2 z-50 w-max max-w-[calc(100vw-2rem)] rounded-lg bg-[#2B241E] px-4 py-2.5 text-center text-sm font-medium text-white shadow-[0_12px_28px_-10px_rgba(43,36,30,0.45)] md:bottom-6"
         >
           {toast}
         </div>

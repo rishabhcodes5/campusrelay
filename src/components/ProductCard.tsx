@@ -53,7 +53,6 @@ export function ProductCard({
               style={{
                 transform:
                   'translate3d(var(--obj-x, 0px), var(--obj-y, 0px), 0) scale(var(--obj-scale, 1))',
-                willChange: 'transform',
               }}
             >
               <ProductMedia
@@ -80,7 +79,7 @@ export function ProductCard({
                 e.stopPropagation();
                 onToggleSave(item.id);
               }}
-              className={`btn-ghost-kinetic absolute top-3 right-3 z-10 inline-flex h-9 w-9 items-center justify-center rounded-full border ${
+              className={`btn-ghost-kinetic absolute top-3 right-3 z-10 inline-flex h-10 w-10 items-center justify-center rounded-full border sm:h-9 sm:w-9 ${
                 isSaved
                   ? 'border-[#8E352E]/25 bg-[#FCF9F4] text-[#8E352E]'
                   : 'border-[#DDD3C4] bg-[#FCF9F4]/92 text-[#65594E] hover:text-[#2B241E]'
@@ -156,7 +155,7 @@ export function ProductCard({
                 <button
                   type="button"
                   onClick={() => onMessageSeller(item)}
-                  className="btn-ghost-kinetic inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[#DDD3C4] bg-[#FCF9F4] px-2.5 py-2 text-xs font-medium text-[#2B241E] hover:border-[#2F4A3A] hover:text-[#2F4A3A]"
+                  className="btn-ghost-kinetic inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[#DDD3C4] bg-[#FCF9F4] px-2.5 py-2 text-xs font-medium text-[#2B241E] hover:border-[#2F4A3A] hover:text-[#2F4A3A] sm:min-h-[38px]"
                 >
                   <MessageSquare className="h-3.5 w-3.5 shrink-0" />
                   <span>Contact seller</span>
@@ -165,7 +164,7 @@ export function ProductCard({
               <RippleButton
                 disabled={isSold || isOwnListing}
                 onClick={(e) => onAddToCart(item, e.currentTarget)}
-                className="btn-kinetic min-h-[38px] flex-1 whitespace-nowrap rounded-lg bg-[#2F4A3A] px-3 py-2 text-xs font-medium text-white hover:bg-[#23382C] disabled:cursor-not-allowed disabled:bg-[#D9CFC0] disabled:text-[#65594E] disabled:shadow-none"
+                className="btn-kinetic min-h-[44px] flex-1 whitespace-nowrap rounded-lg bg-[#2F4A3A] px-3 py-2 text-xs font-medium text-white hover:bg-[#23382C] disabled:cursor-not-allowed disabled:bg-[#D9CFC0] disabled:text-[#65594E] disabled:shadow-none sm:min-h-[38px]"
               >
                 {isSold ? 'Sold' : isOwnListing ? 'Your listing' : 'Add to bag'}
               </RippleButton>

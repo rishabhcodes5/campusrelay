@@ -402,9 +402,9 @@ export function CartDrawer({
         role="dialog"
         aria-modal="true"
         aria-label="Shopping bag and checkout"
-        className="animate-drawer-in flex h-full w-full max-w-md flex-col bg-[#FCF9F4] shadow-[-20px_0_50px_-15px_rgba(43,36,30,0.28)]"
+        className="animate-drawer-in flex h-[100dvh] w-full max-w-md flex-col bg-[#FCF9F4] shadow-[-20px_0_50px_-15px_rgba(43,36,30,0.28)]"
       >
-        <div className="flex items-center justify-between border-b border-[#DDD3C4] px-4 py-4 sm:px-6">
+        <div className="flex items-center justify-between border-b border-[#DDD3C4] px-4 py-3.5 sm:px-6 sm:py-4">
           <h2 className="font-display text-lg font-semibold text-[#2B241E]">
             {step === 'cart'
               ? `Your bag (${items.reduce((s, i) => s + i.quantity, 0)})`
@@ -416,7 +416,7 @@ export function CartDrawer({
             type="button"
             aria-label="Close bag"
             onClick={resetAndClose}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-md text-[#65594E] hover:bg-[#ECE4D7] hover:text-[#2B241E]"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-md text-[#65594E] hover:bg-[#ECE4D7] hover:text-[#2B241E] sm:h-9 sm:w-9"
           >
             <X className="h-5 w-5" />
           </button>
@@ -476,11 +476,11 @@ export function CartDrawer({
                               type="button"
                               aria-label="Decrease quantity"
                               onClick={() => onUpdateQty(item.id, -1)}
-                              className="inline-flex h-7 w-7 items-center justify-center text-[#2B241E] hover:bg-[#ECE4D7]"
+                              className="inline-flex h-9 w-9 items-center justify-center text-[#2B241E] hover:bg-[#ECE4D7] sm:h-7 sm:w-7"
                             >
-                              <Minus className="h-3 w-3" />
+                              <Minus className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
                             </button>
-                            <span className="w-7 text-center font-mono text-xs tabular-nums">
+                            <span className="w-8 text-center font-mono text-xs tabular-nums sm:w-7">
                               {item.quantity}
                             </span>
                             <button
@@ -488,9 +488,9 @@ export function CartDrawer({
                               aria-label="Increase quantity"
                               disabled={item.source === 'resale' && item.quantity >= 1}
                               onClick={() => onUpdateQty(item.id, 1)}
-                              className="inline-flex h-7 w-7 items-center justify-center text-[#2B241E] hover:bg-[#ECE4D7] disabled:opacity-40"
+                              className="inline-flex h-9 w-9 items-center justify-center text-[#2B241E] hover:bg-[#ECE4D7] disabled:opacity-40 sm:h-7 sm:w-7"
                             >
-                              <Plus className="h-3 w-3" />
+                              <Plus className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
                             </button>
                           </div>
                           <span className="font-mono text-sm font-semibold tabular-nums text-[#2B241E]">
@@ -512,7 +512,7 @@ export function CartDrawer({
                         value={promoInput}
                         onChange={(e) => setPromoInput(e.target.value)}
                         placeholder="Enter code"
-                        className="flex-1 rounded-md border border-[#DDD3C4] px-3 py-2 text-sm text-[#2B241E] uppercase"
+                        className="flex-1 rounded-md border border-[#DDD3C4] px-3 py-2.5 text-base text-[#2B241E] uppercase sm:py-2 sm:text-sm"
                       />
                       <button
                         type="button"
@@ -572,7 +572,7 @@ export function CartDrawer({
                     value={buyerName}
                     onChange={(e) => setBuyerName(e.target.value)}
                     placeholder="Riya Mehta"
-                    className="mt-1 w-full rounded-md border border-[#DDD3C4] px-3 py-2.5 text-sm text-[#2B241E]"
+                    className="mt-1 w-full rounded-md border border-[#DDD3C4] px-3 py-2.5 text-base text-[#2B241E] sm:text-sm"
                   />
                 </div>
                 <div>
@@ -582,11 +582,12 @@ export function CartDrawer({
                   <input
                     id="buyer-phone"
                     required
+                    inputMode="tel"
                     maxLength={BLUEPRINT_LIMITS.maxPhone}
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="+91 98765 43210"
-                    className="mt-1 w-full rounded-md border border-[#DDD3C4] px-3 py-2.5 text-sm text-[#2B241E]"
+                    className="mt-1 w-full rounded-md border border-[#DDD3C4] px-3 py-2.5 text-base text-[#2B241E] sm:text-sm"
                   />
                 </div>
               </div>
@@ -625,7 +626,7 @@ export function CartDrawer({
                       value={upiId}
                       onChange={(e) => setUpiId(e.target.value)}
                       placeholder="yourname@okaxis"
-                      className="w-full rounded-md border border-[#DDD3C4] px-3 py-2 text-sm text-[#2B241E]"
+                      className="w-full rounded-md border border-[#DDD3C4] px-3 py-2.5 text-base text-[#2B241E] sm:py-2 sm:text-sm"
                     />
                     <p className="text-[11px] text-[#86786A]">
                       Running in test mode right now — no money is deducted from your bank.
@@ -642,7 +643,7 @@ export function CartDrawer({
                       value={cardNumber}
                       onChange={(e) => setCardNumber(formatCardInput(e.target.value))}
                       placeholder="4242 4242 4242 4242"
-                      className="w-full rounded-md border border-[#DDD3C4] px-3 py-2 font-mono text-sm text-[#2B241E]"
+                      className="w-full rounded-md border border-[#DDD3C4] px-3 py-2.5 font-mono text-base text-[#2B241E] sm:py-2 sm:text-sm"
                     />
                     <div className="grid grid-cols-2 gap-3">
                       <input
@@ -652,7 +653,7 @@ export function CartDrawer({
                         value={expiry}
                         onChange={(e) => setExpiry(formatExpiryInput(e.target.value))}
                         placeholder="MM/YY"
-                        className="w-full rounded-md border border-[#DDD3C4] px-3 py-2 font-mono text-sm text-[#2B241E]"
+                        className="w-full rounded-md border border-[#DDD3C4] px-3 py-2.5 font-mono text-base text-[#2B241E] sm:py-2 sm:text-sm"
                       />
                       <input
                         aria-label="CVC security code"
@@ -662,7 +663,7 @@ export function CartDrawer({
                         value={cvc}
                         onChange={(e) => setCvc(e.target.value.replace(/\D/g, '').slice(0, 4))}
                         placeholder="CVV"
-                        className="w-full rounded-md border border-[#DDD3C4] px-3 py-2 font-mono text-sm text-[#2B241E]"
+                        className="w-full rounded-md border border-[#DDD3C4] px-3 py-2.5 font-mono text-base text-[#2B241E] sm:py-2 sm:text-sm"
                       />
                     </div>
                     {!gateway.stripeConfigured && (
@@ -762,7 +763,7 @@ export function CartDrawer({
         </div>
 
         {step !== 'confirmed' && items.length > 0 && (
-          <div className="border-t border-[#DDD3C4] bg-[#F4EFE6] px-4 py-4 sm:px-6">
+          <div className="pb-safe border-t border-[#DDD3C4] bg-[#F4EFE6] px-4 pt-4 sm:px-6 sm:pb-4">
             <dl className="space-y-1.5 text-sm">
               <div className="flex justify-between text-[#65594E]">
                 <dt>Subtotal</dt>

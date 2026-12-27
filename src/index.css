@@ -29,6 +29,7 @@
     background-color: var(--color-canvas);
     color: var(--color-ink);
     scroll-behavior: smooth;
+    overflow-x: clip;
   }
 
   body {
@@ -36,6 +37,8 @@
     color: var(--color-ink);
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
+    overflow-x: clip;
+    overscroll-behavior-y: none;
   }
 
   h1,
@@ -54,6 +57,8 @@
   select,
   input[type="checkbox"] {
     cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
   }
 
   button:focus-visible,
@@ -68,6 +73,14 @@
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+.pb-safe {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.pb-mobile-nav {
+  padding-bottom: env(safe-area-inset-bottom);
 }
 
 /* --- Sculpted Plaster Interactive Background Wash --- */
@@ -490,6 +503,90 @@
     0 40px 72px -30px rgba(43, 36, 30, 0.2);
   transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 240ms ease;
   will-change: transform;
+}
+
+@media (max-width: 639px) {
+  @keyframes categorySlideFromRight {
+    0% {
+      opacity: 0;
+      transform: translate3d(20px, 0, 0);
+    }
+    55% {
+      opacity: 0.8;
+    }
+    100% {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+  }
+
+  @keyframes categorySlideFromLeft {
+    0% {
+      opacity: 0;
+      transform: translate3d(-20px, 0, 0);
+    }
+    55% {
+      opacity: 0.8;
+    }
+    100% {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+  }
+
+  .animate-category-slide-right {
+    animation-duration: 520ms;
+  }
+
+  .animate-category-slide-left {
+    animation-duration: 520ms;
+  }
+
+  .emblem-spin-cw,
+  .emblem-spin-ccw,
+  .emblem-drift-a,
+  .emblem-drift-b {
+    will-change: auto;
+  }
+
+  .vellum-panel {
+    backdrop-filter: blur(6px);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.72),
+      0 8px 22px -16px rgba(43, 36, 30, 0.16);
+  }
+
+  .product-card-shell {
+    will-change: auto;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.75),
+      0 10px 22px -14px rgba(43, 36, 30, 0.16);
+  }
+
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+  textarea,
+  select {
+    font-size: 16px;
+  }
+}
+
+@media (hover: none) {
+  .btn-kinetic:hover:not(:disabled),
+  .btn-ghost-kinetic:hover:not(:disabled) {
+    transform: none;
+  }
+
+  .product-card-shell:hover {
+    border-color: #ddd3c4;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.75),
+      0 10px 22px -14px rgba(43, 36, 30, 0.16);
+  }
+
+  .product-card-wrapper:hover .product-depth-backing {
+    transform: none;
+    background: #e6ddce;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

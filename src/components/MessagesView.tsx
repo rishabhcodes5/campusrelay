@@ -245,7 +245,7 @@ export function MessagesView({
           </button>
         </div>
       ) : (
-        <div className="grid h-[calc(100dvh-14.5rem)] min-h-[460px] max-h-[680px] grid-cols-1 overflow-hidden rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] shadow-[0_14px_34px_-16px_rgba(43,36,30,0.14)] lg:grid-cols-12">
+        <div className="grid h-[calc(100dvh-16rem)] min-h-[420px] max-h-[680px] grid-cols-1 overflow-hidden rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] shadow-[0_14px_34px_-16px_rgba(43,36,30,0.14)] md:h-[calc(100dvh-14.5rem)] lg:grid-cols-12">
           {/* Conversation list (full width on mobile unless a thread is selected) */}
           <div
             className={`overflow-y-auto border-[#DDD3C4] lg:col-span-4 lg:block lg:border-r ${
@@ -322,7 +322,7 @@ export function MessagesView({
                       type="button"
                       aria-label="Back to all chats"
                       onClick={() => setMobileShowThread(false)}
-                      className="btn-ghost-kinetic inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#DDD3C4] bg-[#FCF9F4] text-[#2B241E] lg:hidden"
+                      className="btn-ghost-kinetic inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[#DDD3C4] bg-[#FCF9F4] text-[#2B241E] lg:hidden"
                     >
                       <ArrowLeft className="h-4 w-4" />
                     </button>
@@ -352,7 +352,7 @@ export function MessagesView({
                     <button
                       type="button"
                       onClick={() => setShowOfferRow((prev) => !prev)}
-                      className="btn-ghost-kinetic flex-1 whitespace-nowrap rounded-lg border border-[#DDD3C4] bg-[#FCF9F4] px-3 py-1.5 text-xs font-medium text-[#2B241E] hover:border-[#2F4A3A] sm:flex-none"
+                      className="btn-ghost-kinetic min-h-[40px] flex-1 whitespace-nowrap rounded-lg border border-[#DDD3C4] bg-[#FCF9F4] px-3 py-1.5 text-xs font-medium text-[#2B241E] hover:border-[#2F4A3A] sm:min-h-0 sm:flex-none"
                     >
                       Make offer
                     </button>
@@ -364,7 +364,7 @@ export function MessagesView({
                           'When and where on campus would be most convenient for us to meet and exchange this?'
                         )
                       }
-                      className="btn-ghost-kinetic flex-1 whitespace-nowrap rounded-lg border border-[#DDD3C4] bg-[#FCF9F4] px-3 py-1.5 text-xs font-medium text-[#2B241E] hover:border-[#2F4A3A] sm:flex-none"
+                      className="btn-ghost-kinetic min-h-[40px] flex-1 whitespace-nowrap rounded-lg border border-[#DDD3C4] bg-[#FCF9F4] px-3 py-1.5 text-xs font-medium text-[#2B241E] hover:border-[#2F4A3A] sm:min-h-0 sm:flex-none"
                     >
                       Plan meetup
                     </button>
@@ -447,12 +447,12 @@ export function MessagesView({
                       value={offerAmount}
                       onChange={(e) => setOfferAmount(e.target.value)}
                       placeholder="Offer amount (₹)"
-                      className="w-36 flex-1 rounded-lg border border-[#C7B9A5] bg-[#FCF9F4] px-3 py-1.5 font-mono text-sm text-[#2B241E] sm:flex-none"
+                      className="w-36 flex-1 rounded-lg border border-[#C7B9A5] bg-[#FCF9F4] px-3 py-2 font-mono text-base text-[#2B241E] sm:flex-none sm:py-1.5 sm:text-sm"
                     />
                     <button
                       type="submit"
                       disabled={sending}
-                      className="btn-kinetic rounded-lg bg-[#2F4A3A] px-4 py-1.5 text-xs font-medium text-white hover:bg-[#23382C] disabled:opacity-50"
+                      className="btn-kinetic min-h-[40px] rounded-lg bg-[#2F4A3A] px-4 py-1.5 text-xs font-medium text-white hover:bg-[#23382C] disabled:opacity-50 sm:min-h-0"
                     >
                       Send offer
                     </button>
@@ -485,12 +485,12 @@ export function MessagesView({
                     value={draftText}
                     onChange={(e) => setDraftText(e.target.value)}
                     placeholder="Write a message..."
-                    className="min-w-0 flex-1 rounded-lg border border-[#DDD3C4] px-3.5 py-2.5 text-sm text-[#2B241E]"
+                    className="min-w-0 flex-1 rounded-lg border border-[#DDD3C4] px-3.5 py-2.5 text-base text-[#2B241E] sm:text-sm"
                   />
                   <button
                     type="submit"
                     disabled={sending || !draftText.trim()}
-                    className="btn-kinetic inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg bg-[#2F4A3A] px-3.5 text-sm font-medium text-white hover:bg-[#23382C] disabled:opacity-50 sm:px-4"
+                    className="btn-kinetic inline-flex h-11 shrink-0 items-center gap-1.5 rounded-lg bg-[#2F4A3A] px-4 text-sm font-medium text-white hover:bg-[#23382C] disabled:opacity-50 sm:h-10"
                   >
                     <Send className="h-4 w-4" />
                     <span className="hidden sm:inline">Send</span>

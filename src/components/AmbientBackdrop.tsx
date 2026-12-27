@@ -125,7 +125,12 @@ export function AmbientBackdrop() {
       typeof window !== 'undefined' &&
       window.matchMedia &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReduced) return;
+    const isCoarsePointer =
+      typeof window !== 'undefined' &&
+      window.matchMedia &&
+      window.matchMedia('(pointer: coarse)').matches;
+    // Skip continuous JS parallax loop on touch phones to keep scrolling locked at 60fps and save battery
+    if (prefersReduced || isCoarsePointer) return;
 
     let targetX = 0;
     let targetY = 0;
@@ -203,8 +208,8 @@ export function AmbientBackdrop() {
           <div
             className={`flex items-center justify-center rounded-full ${
               spec.showRing
-                ? 'border-[1.4px] border-dashed border-[#5A4836]/70 bg-[#FBF6EC]/68 shadow-[0_6px_16px_-8px_rgba(43,36,30,0.2)] backdrop-blur-[1px]'
-                : 'bg-[#FBF6EC]/45'
+                ? 'border-[1.4px] border-dashed border-[#5A4836]/70 bg-[#FBF6EC]/72 sm:bg-[#FBF6EC]/68 sm:shadow-[0_6px_16px_-8px_rgba(43,36,30,0.2)] sm:backdrop-blur-[1px]'
+                : 'bg-[#FBF6EC]/48'
             } ${spec.direction === 'cw' ? 'emblem-spin-cw' : 'emblem-spin-ccw'}`}
             style={{
               width: `${spec.ringSize}px`,
@@ -233,12 +238,12 @@ export function AmbientBackdrop() {
         ref={imageRef}
         src="/assets/aistudio/download__4__b2af0a5f.jpg"
         alt=""
+        decoding="async"
         referrerPolicy="no-referrer"
         className="absolute inset-0 h-full w-full object-cover opacity-[0.62]"
         style={{
-          transform: 'translate3d(0, 0, 0) scale(1.14)',
+          transform: 'translate3d(0, 0, 0) scale(1.08)',
           filter: 'sepia(0.18) saturate(0.85) contrast(0.95) brightness(1.01)',
-          willChange: 'transform',
         }}
       />
 
@@ -247,20 +252,12 @@ export function AmbientBackdrop() {
       <div className="plaster-warm-wash absolute inset-0" />
 
       {/* Far depth plane: slowly revolving campus & commerce emblems */}
-      <div
-        ref={farLayerRef}
-        className="absolute inset-0"
-        style={{ willChange: 'transform' }}
-      >
+      <div ref={farLayerRef} className="absolute inset-0">
         {EMBLEMS.filter((e) => e.plane === 'far').map(renderEmblem)}
       </div>
 
       {/* Near depth plane: subtly faster parallax emblems */}
-      <div
-        ref={nearLayerRef}
-        className="absolute inset-0"
-        style={{ willChange: 'transform' }}
-      >
+      <div ref={nearLayerRef} className="absolute inset-0">
         {EMBLEMS.filter((e) => e.plane === 'near').map(renderEmblem)}
       </div>
     </div>

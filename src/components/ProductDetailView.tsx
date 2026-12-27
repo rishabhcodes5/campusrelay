@@ -97,7 +97,6 @@ export function ProductDetailView({
                   style={{
                     transform:
                       'translate3d(var(--obj-x, 0px), var(--obj-y, 0px), 0) scale(var(--obj-scale, 1))',
-                    willChange: 'transform',
                   }}
                 >
                   <ProductMedia

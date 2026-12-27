@@ -114,40 +114,69 @@ export function IntroSplash({ onReveal, onDone }: IntroSplashProps) {
       };
     }
 
+    const initialWidth = window.innerWidth;
+    const isMobileInit = initialWidth < 640;
+    const spriteSize = isMobileInit ? 128 : 160;
+    const wispSize = isMobileInit ? 144 : 200;
+
     // Pre-bake lightweight smoke sprites ONCE (zero per-frame gradient allocation)
-    const darkSmokeSprite = createRadialSprite(160, [
+    const darkSmokeSprite = createRadialSprite(spriteSize, [
       [0, 'rgba(12, 16, 14, 0.92)'],
       [0.38, 'rgba(18, 24, 20, 0.56)'],
       [0.7, 'rgba(34, 40, 36, 0.16)'],
       [1, 'rgba(34, 40, 36, 0)'],
     ]);
-    const softSmokeSprite = createRadialSprite(160, [
+    const softSmokeSprite = createRadialSprite(spriteSize, [
       [0, 'rgba(34, 40, 36, 0.48)'],
       [0.45, 'rgba(84, 88, 82, 0.22)'],
       [0.78, 'rgba(180, 174, 164, 0.06)'],
       [1, 'rgba(247, 243, 235, 0)'],
     ]);
-    const lightWispSprite = createRadialSprite(200, [
+    const lightWispSprite = createRadialSprite(wispSize, [
       [0, 'rgba(244, 239, 230, 0.26)'],
       [0.42, 'rgba(205, 200, 190, 0.11)'],
       [0.75, 'rgba(140, 144, 138, 0.03)'],
       [1, 'rgba(20, 24, 22, 0)'],
     ]);
 
-    const puffs: PuffSpec[] = Array.from({ length: 18 }, (_, i) => ({
-      xBase: ((i % 5) - 2) * 44,
-      yFrac: (i / 17) * 1.08 - 0.04,
-      scale: 0.95 + (i % 4) * 0.38,
-      driftX: 16 + (i % 3) * 10,
-      driftY: (i % 2 === 0 ? 1 : -1) * (10 + (i % 4) * 5),
-      alpha: i % 2 === 0 ? 0.52 : 0.36,
+    const puffCount = isMobileInit ? 10 : 18;
+    const wispCount = isMobileInit ? 2 : 4;
+    const puffs: PuffSpec[] = Array.from({ length: puffCount }, (_, i) => ({
+      xBase: ((i % 5) - 2) * (isMobileInit ? 32 : 44),
+      yFrac: (i / Math.max(1, puffCount - 1)) * 1.08 - 0.04,
+      scale: (isMobileInit ? 0.85 : 0.95) + (i % 4) * 0.34,
+      driftX: (isMobileInit ? 10 : 16) + (i % 3) * 8,
+      driftY: (i % 2 === 0 ? 1 : -1) * ((isMobileInit ? 7 : 10) + (i % 4) * 4),
+      alpha: i % 2 === 0 ? 0.5 : 0.34,
       phase: i * 0.92,
       sprite: i % 2 === 0 ? 'dark' : 'soft',
     }));
 
-    let viewW = window.innerWidth;
-    let viewH = window.innerHeight;
-    let dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const getViewportSize = () => {
+      const vv = window.visualViewport;
+      return {
+        w: Math.round(vv ? vv.width : window.innerWidth),
+        h: Math.round(vv ? vv.height : window.innerHeight),
+      };
+    };
+
+    const getSafeDpr = (w: number) => {
+      const raw = window.devicePixelRatio || 1;
+      const devMem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+      if (w < 640) {
+        return devMem && devMem <= 4 ? 1 : Math.min(raw, 1.25);
+      }
+      return Math.min(raw, 1.5);
+    };
+
+    const getTitleFontSize = (w: number) => {
+      if (w < 420) return Math.max(32, Math.floor(w * 0.112));
+      if (w < 640) return Math.max(38, Math.floor(w * 0.108));
+      return Math.max(48, Math.min(118, Math.floor(w * 0.095)));
+    };
+
+    let { w: viewW, h: viewH } = getViewportSize();
+    let dpr = getSafeDpr(viewW);
     let inkGradient: CanvasGradient | null = null;
     let mistGradient: CanvasGradient | null = null;
     let textCanvas: HTMLCanvasElement | null = null;
@@ -169,32 +198,37 @@ export function IntroSplash({ onReveal, onDone }: IntroSplashProps) {
       t.textAlign = 'center';
       t.textBaseline = 'middle';
 
-      const fontSize = Math.max(36, Math.min(118, Math.floor(viewW * 0.095)));
+      const fontSize = getTitleFontSize(viewW);
       const centerX = viewW / 2;
-      const centerY = viewH / 2 - fontSize * 0.08;
+      const centerY = viewH / 2 - fontSize * 0.12;
 
       // Subtle soft halo baked once (never re-blurred during animation)
       t.font = `800 ${fontSize}px "Syne", "Plus Jakarta Sans", sans-serif`;
       t.fillStyle = 'rgba(0, 0, 0, 0.36)';
-      t.fillText('CampusRelay', centerX, centerY + 4);
+      t.fillText('CampusRelay', centerX, centerY + 3);
 
       t.fillStyle = '#FAF6EF';
       t.fillText('CampusRelay', centerX, centerY);
 
-      // Refined monogram at top-left matching the video composition
+      // Refined monogram at top-left respecting phone safe padding
       t.textAlign = 'left';
       t.textBaseline = 'top';
-      t.font = '800 18px "Syne", "Plus Jakarta Sans", sans-serif';
+      t.font = `800 ${viewW < 640 ? 16 : 18}px "Syne", "Plus Jakarta Sans", sans-serif`;
       t.fillStyle = 'rgba(247, 243, 235, 0.9)';
-      t.fillText('CR', viewW < 640 ? 22 : 40, viewW < 640 ? 20 : 34);
+      t.fillText('CR', viewW < 640 ? 20 : 40, viewW < 640 ? 18 : 34);
 
       return off;
     };
 
-    const rebuildSizeResources = () => {
-      viewW = window.innerWidth;
-      viewH = window.innerHeight;
-      dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const rebuildSizeResources = (force = false) => {
+      const next = getViewportSize();
+      // Ignore small mobile URL-bar height jitter so the canvas never flashes mid-sweep
+      if (!force && Math.abs(next.w - viewW) < 4 && Math.abs(next.h - viewH) < 110) {
+        return;
+      }
+      viewW = next.w;
+      viewH = next.h;
+      dpr = getSafeDpr(viewW);
       canvas.width = Math.round(viewW * dpr);
       canvas.height = Math.round(viewH * dpr);
       canvas.style.width = `${viewW}px`;
@@ -217,10 +251,11 @@ export function IntroSplash({ onReveal, onDone }: IntroSplashProps) {
       paintInitialCanvas();
     };
 
-    rebuildSizeResources();
-    window.addEventListener('resize', rebuildSizeResources);
+    rebuildSizeResources(true);
+    const onResize = () => rebuildSizeResources(false);
+    window.addEventListener('resize', onResize);
 
-    const waveSamples = 26;
+    const waveSamples = isMobileInit ? 16 : 26;
     const waveX = new Float32Array(waveSamples + 1);
     const waveY = new Float32Array(waveSamples + 1);
 
@@ -269,17 +304,19 @@ export function IntroSplash({ onReveal, onDone }: IntroSplashProps) {
         if (textCanvas) {
           ctx.drawImage(textCanvas, 0, 0, viewW, viewH);
         }
-        const t = window.setTimeout(() => triggerExit(), 1800);
+        const t = window.setTimeout(() => triggerExit(), 1400);
         timers.push(t);
         return;
       }
 
-      const startDelayMs = 300;
-      const sweepDurationMs = 3450; // Deliberate, graceful organic ink sweep
-      const holdDurationMs = 1300;  // Serene hold so the full title card breathes
+      const startDelayMs = isMobileInit ? 180 : 280;
+      const sweepDurationMs = isMobileInit ? 2950 : 3450; // Silky & poised pacing tuned per screen size
+      const holdDurationMs = isMobileInit ? 1000 : 1250;
       const totalMs = startDelayMs + sweepDurationMs + holdDurationMs;
-      const fontSize = Math.max(36, Math.min(118, Math.floor(viewW * 0.095)));
-      const subFontSize = Math.max(11, Math.min(14, Math.floor(viewW * 0.015)));
+      const fontSize = getTitleFontSize(viewW);
+      const subFontSize = isMobileInit
+        ? Math.max(9.5, Math.min(11.5, viewW * 0.026))
+        : Math.max(11, Math.min(14, Math.floor(viewW * 0.015)));
 
       let originTime = 0;
 
@@ -347,31 +384,31 @@ export function IntroSplash({ onReveal, onDone }: IntroSplashProps) {
           }
 
           // Subtle internal drifting light smoke wisps inside the ink mass
-          for (let k = 0; k < 4; k++) {
-            const wx = viewW * (0.25 + k * 0.2) + Math.sin(timeSec * 0.45 + k * 1.5) * 38;
-            const wy = viewH * (0.3 + (k % 2) * 0.35) + Math.cos(timeSec * 0.4 + k * 2.1) * 28;
-            const wr = viewW < 640 ? 340 : 620;
-            ctx.globalAlpha = 0.55;
+          for (let k = 0; k < wispCount; k++) {
+            const wx = viewW * (isMobileInit ? 0.3 + k * 0.4 : 0.25 + k * 0.2) + Math.sin(timeSec * 0.45 + k * 1.5) * (isMobileInit ? 26 : 38);
+            const wy = viewH * (0.3 + (k % 2) * 0.35) + Math.cos(timeSec * 0.4 + k * 2.1) * (isMobileInit ? 20 : 28);
+            const wr = isMobileInit ? 280 : 620;
+            ctx.globalAlpha = isMobileInit ? 0.45 : 0.55;
             ctx.drawImage(lightWispSprite, wx - wr * 0.5, wy - wr * 0.5, wr, wr);
           }
           ctx.globalAlpha = 1;
 
           // 5. Crisp pre-baked "CampusRelay" title revealed inside the ink silhouette
           if (textCanvas) {
-            const settleLift = (1 - easeOutCubic(Math.min(1, activeElapsed / 2200))) * 12;
+            const settleLift = (1 - easeOutCubic(Math.min(1, activeElapsed / 2100))) * (isMobileInit ? 8 : 12);
             ctx.drawImage(textCanvas, 0, settleLift, viewW, viewH);
           }
 
           // 6. Delicate hairline rule + tagline emerging gently after the title reveals
-          if (activeElapsed > 1650) {
-            const subT = easeOutCubic(Math.min(1, (activeElapsed - 1650) / 1000));
+          if (activeElapsed > (isMobileInit ? 1350 : 1650)) {
+            const subT = easeOutCubic(Math.min(1, (activeElapsed - (isMobileInit ? 1350 : 1650)) / 950));
             const centerX = viewW / 2;
-            const centerY = viewH / 2 - fontSize * 0.08;
-            const ruleW = Math.min(viewW * 0.28, 210) * subT;
+            const centerY = viewH / 2 - fontSize * 0.12;
+            const ruleW = Math.min(viewW * (isMobileInit ? 0.44 : 0.28), 210) * subT;
 
             ctx.globalAlpha = subT * 0.58;
             ctx.fillStyle = '#C9B99F';
-            ctx.fillRect(centerX - ruleW / 2, centerY + fontSize * 0.62, ruleW, 1.5);
+            ctx.fillRect(centerX - ruleW / 2, centerY + fontSize * 0.72, ruleW, 1.25);
 
             ctx.globalAlpha = subT * 0.88;
             ctx.textAlign = 'center';
@@ -381,7 +418,7 @@ export function IntroSplash({ onReveal, onDone }: IntroSplashProps) {
             ctx.fillText(
               'STUDENT-TO-STUDENT CAMPUS EXCHANGE',
               centerX,
-              centerY + fontSize * 0.9
+              centerY + fontSize * (isMobileInit ? 1.15 : 1.0)
             );
             ctx.globalAlpha = 1;
           }
@@ -416,7 +453,7 @@ export function IntroSplash({ onReveal, onDone }: IntroSplashProps) {
     if (document.fonts && typeof document.fonts.load === 'function') {
       void Promise.race([
         document.fonts.load('800 72px "Syne"'),
-        new Promise((resolve) => window.setTimeout(resolve, 900)),
+        new Promise((resolve) => window.setTimeout(resolve, isMobileInit ? 700 : 900)),
       ]).then(kickOff);
     } else {
       kickOff();
@@ -425,7 +462,7 @@ export function IntroSplash({ onReveal, onDone }: IntroSplashProps) {
     return () => {
       cancelled = true;
       document.body.style.overflow = prevOverflow;
-      window.removeEventListener('resize', rebuildSizeResources);
+      window.removeEventListener('resize', onResize);
       window.cancelAnimationFrame(rafId);
       timers.forEach((id) => window.clearTimeout(id));
     };
@@ -436,9 +473,10 @@ export function IntroSplash({ onReveal, onDone }: IntroSplashProps) {
       role="presentation"
       aria-label="CampusRelay intro animation"
       onClick={() => skipTriggerRef.current?.()}
-      className={`fixed inset-0 z-[100] cursor-pointer select-none bg-[#F7F3EB] transition-opacity duration-[700ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+      className={`fixed inset-0 z-[100] h-[100dvh] w-full cursor-pointer select-none touch-manipulation bg-[#F7F3EB] transition-opacity duration-[650ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
         exiting ? 'pointer-events-none opacity-0' : 'opacity-100'
       }`}
+      style={{ willChange: 'opacity', WebkitTapHighlightColor: 'transparent' }}
     >
       <canvas ref={canvasRef} className="block h-full w-full" />
     </div>
