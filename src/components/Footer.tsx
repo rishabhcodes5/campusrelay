@@ -11,8 +11,8 @@ export function Footer({ onNavigate, onSelectCategory }: FooterProps) {
     <footer className="mt-16 border-t border-[#DDD3C4]/85 bg-[#FCF9F4]/90 backdrop-blur-md sm:mt-20">
       <div className="mx-auto grid max-w-7xl grid-cols-1 gap-8 px-4 py-12 sm:grid-cols-2 sm:gap-10 sm:px-6 lg:grid-cols-4 lg:px-8">
         <div>
-          <p className="font-display text-xl font-semibold tracking-tight text-[#2B241E]">
-            QuadMarket
+          <p className="font-brand text-xl font-extrabold tracking-[-0.03em] text-[#2B241E]">
+            CampusRelay
           </p>
           <p className="mt-3 max-w-xs text-sm leading-relaxed text-[#65594E]">
             The campus exchange where everyday student gear finds a second semester.
@@ -72,8 +72,8 @@ export function Footer({ onNavigate, onSelectCategory }: FooterProps) {
 
       <div className="border-t border-[#ECE4D7]">
         <div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-2 px-4 py-5 text-xs text-[#86786A] sm:flex-row sm:items-center sm:px-6 lg:px-8">
-          <p>© {new Date().getFullYear()} QuadMarket</p>
-          <p>Student-to-student campus exchange · Prices in INR (₹)</p>
+          <p>© {new Date().getFullYear()} CampusRelay</p>
+          <p>Student-to-student campus exchange</p>
         </div>
       </div>
     </footer>

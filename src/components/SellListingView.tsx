@@ -4,6 +4,7 @@ import type { User } from 'firebase/auth';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType, parseFirestoreUserMessage } from '../lib/firebase';
 import { LoginView } from './LoginView';
+import { ToggleSwitch } from './ToggleSwitch';
 import { CATEGORY_IMAGE_KEYS } from '../data/storeCatalog';
 import { ALLOWED_DETAIL_KEYS, CATEGORY_QUESTIONS } from '../data/categoryQuestions';
 import type { ListingDetailKey } from '../data/categoryQuestions';
@@ -42,6 +43,7 @@ export function SellListingView({
 }: SellListingViewProps) {
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<CategoryId>('books');
+  const [slideDir, setSlideDir] = useState<'right' | 'left'>('right');
   const [condition, setCondition] = useState<ItemCondition>('Good');
   const [price, setPrice] = useState('');
   const [originalPrice, setOriginalPrice] = useState('');
@@ -60,6 +62,10 @@ export function SellListingView({
   const questions = CATEGORY_QUESTIONS[category] || [];
 
   const handleCategoryChange = (next: CategoryId) => {
+    if (next === category) return;
+    const prevIdx = CATEGORIES.findIndex((c) => c.id === category);
+    const nextIdx = CATEGORIES.findIndex((c) => c.id === next);
+    setSlideDir(nextIdx >= prevIdx ? 'right' : 'left');
     setCategory(next);
     setDetails({});
   };
@@ -157,7 +163,6 @@ export function SellListingView({
       }
     }
 
-    // Required schema key used only as fallback if local image cache is unavailable
     const fallbackKey: ImageKey = CATEGORY_IMAGE_KEYS[category]?.[0]?.key || 'books_textbooks';
 
     if (isDemo) {
@@ -255,8 +260,8 @@ export function SellListingView({
     .filter((entry) => entry.value.length > 0);
 
   return (
-    <section className="animate-view-switch mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-12 lg:px-8">
-      <div className="max-w-2xl">
+    <section className="animate-view-switch mx-auto max-w-3xl px-4 py-8 sm:px-6 sm:py-12">
+      <div>
         <p className="text-xs font-medium tracking-wide text-[#8C6A43]">
           {isDemo ? 'New listing · Demo mode' : 'New listing'}
         </p>
@@ -264,354 +269,340 @@ export function SellListingView({
           List an item for sale
         </h1>
         <p className="mt-2 text-sm text-[#65594E] sm:text-[15px]">
-          Add clear photos and straightforward details. Buyers message you privately to settle the meetup time and spot.
+          Add honest details and clear photos. Buyers message you privately to agree on the meetup time and spot.
         </p>
       </div>
 
-      <form
-        onSubmit={handleSubmit}
-        className="mt-8 grid grid-cols-1 gap-8 lg:mt-10 lg:grid-cols-12 lg:gap-10"
-      >
-        {/* Left: Core listing details + category Q&A */}
-        <div className="space-y-6 lg:col-span-7">
-          {/* Category switcher with smooth selection depth */}
+      <form onSubmit={handleSubmit} className="mt-7 space-y-6 sm:mt-8">
+        {/* 1. Category switcher with smooth slow directional slide */}
+        <div>
+          <p className="text-xs font-medium text-[#2B241E]">Category *</p>
+          <div className="no-scrollbar mt-2 flex items-center gap-1.5 overflow-x-auto rounded-xl border border-[#DDD3C4] bg-[#ECE4D7] p-1.5">
+            {CATEGORIES.map((c) => {
+              const active = category === c.id;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => handleCategoryChange(c.id)}
+                  className={`btn-tab-pill shrink-0 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-medium ${
+                    active
+                      ? 'bg-[#2F4A3A] text-[#FCF9F4] shadow-[0_3px_10px_-3px_rgba(47,74,58,0.45)]'
+                      : 'text-[#65594E] hover:bg-[#FCF9F4]/60 hover:text-[#2B241E]'
+                  }`}
+                >
+                  {c.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* 2. Core item details */}
+        <div className="vellum-panel space-y-4 rounded-xl p-5 sm:p-6">
           <div>
-            <p className="text-xs font-medium text-[#2B241E]">Category *</p>
-            <div className="no-scrollbar mt-2 flex items-center gap-1.5 overflow-x-auto rounded-xl border border-[#DDD3C4] bg-[#ECE4D7] p-1.5">
-              {CATEGORIES.map((c) => {
-                const active = category === c.id;
-                return (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => handleCategoryChange(c.id)}
-                    className={`btn-tab-pill shrink-0 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-medium ${
-                      active
-                        ? 'bg-[#2F4A3A] text-[#FCF9F4] shadow-[0_3px_8px_-3px_rgba(47,74,58,0.45)]'
-                        : 'text-[#65594E] hover:bg-[#FCF9F4]/60 hover:text-[#2B241E]'
-                    }`}
-                  >
-                    {c.label}
-                  </button>
-                );
-              })}
-            </div>
+            <label htmlFor="sell-title" className="text-xs font-medium text-[#2B241E]">
+              Product name *
+            </label>
+            <input
+              id="sell-title"
+              required
+              minLength={BLUEPRINT_LIMITS.minTitle}
+              maxLength={BLUEPRINT_LIMITS.maxTitle}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="e.g., Hero Ranger Cycle, Casio fx-991EX, Denim Jacket"
+              className="mt-1.5 w-full rounded-lg border border-[#DDD3C4] bg-[#FCF9F4] px-3.5 py-2.5 text-sm text-[#2B241E]"
+            />
           </div>
 
-          <div className="space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div>
-              <label htmlFor="sell-title" className="text-xs font-medium text-[#2B241E]">
-                Product name *
+              <label htmlFor="sell-condition" className="text-xs font-medium text-[#2B241E]">
+                Condition *
+              </label>
+              <select
+                id="sell-condition"
+                value={condition}
+                onChange={(e) => setCondition(e.target.value as ItemCondition)}
+                className="mt-1.5 w-full rounded-lg border border-[#DDD3C4] bg-[#FCF9F4] px-3.5 py-2.5 text-sm text-[#2B241E]"
+              >
+                <option value="New">New</option>
+                <option value="Like New">Like New</option>
+                <option value="Good">Good</option>
+                <option value="Fair">Fair</option>
+              </select>
+            </div>
+            <div>
+              <label htmlFor="sell-price" className="text-xs font-medium text-[#2B241E]">
+                Price (₹) *
               </label>
               <input
-                id="sell-title"
+                id="sell-price"
+                type="number"
+                step="1"
+                min="1"
+                max={BLUEPRINT_LIMITS.maxPrice}
                 required
-                minLength={BLUEPRINT_LIMITS.minTitle}
-                maxLength={BLUEPRINT_LIMITS.maxTitle}
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g., Hero Ranger Cycle, Casio fx-991EX, Denim Jacket"
-                className="mt-1.5 w-full rounded-lg border border-[#DDD3C4] bg-[#FCF9F4] px-3.5 py-2.5 text-sm text-[#2B241E]"
+                value={price}
+                onChange={(e) => setPrice(e.target.value)}
+                placeholder="1200"
+                className="mt-1.5 w-full rounded-lg border border-[#DDD3C4] bg-[#FCF9F4] px-3.5 py-2.5 font-mono text-sm text-[#2B241E]"
               />
             </div>
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <div>
-                <label htmlFor="sell-condition" className="text-xs font-medium text-[#2B241E]">
-                  Condition *
-                </label>
-                <select
-                  id="sell-condition"
-                  value={condition}
-                  onChange={(e) => setCondition(e.target.value as ItemCondition)}
-                  className="mt-1.5 w-full rounded-lg border border-[#DDD3C4] bg-[#FCF9F4] px-3.5 py-2.5 text-sm text-[#2B241E]"
-                >
-                  <option value="New">New</option>
-                  <option value="Like New">Like New</option>
-                  <option value="Good">Good</option>
-                  <option value="Fair">Fair</option>
-                </select>
-              </div>
-              <div>
-                <label htmlFor="sell-price" className="text-xs font-medium text-[#2B241E]">
-                  Price (₹) *
-                </label>
-                <input
-                  id="sell-price"
-                  type="number"
-                  step="1"
-                  min="1"
-                  max={BLUEPRINT_LIMITS.maxPrice}
-                  required
-                  value={price}
-                  onChange={(e) => setPrice(e.target.value)}
-                  placeholder="1200"
-                  className="mt-1.5 w-full rounded-lg border border-[#DDD3C4] bg-[#FCF9F4] px-3.5 py-2.5 font-mono text-sm text-[#2B241E]"
-                />
-              </div>
-              <div>
-                <label htmlFor="sell-orig-price" className="text-xs font-medium text-[#2B241E]">
-                  Original MRP (optional)
-                </label>
-                <input
-                  id="sell-orig-price"
-                  type="number"
-                  step="1"
-                  min="0"
-                  max="1000000"
-                  value={originalPrice}
-                  onChange={(e) => setOriginalPrice(e.target.value)}
-                  placeholder="2500"
-                  className="mt-1.5 w-full rounded-lg border border-[#DDD3C4] bg-[#FCF9F4] px-3.5 py-2.5 font-mono text-sm text-[#2B241E]"
-                />
-              </div>
-            </div>
-
             <div>
-              <label htmlFor="sell-desc" className="text-xs font-medium text-[#2B241E]">
-                Condition description *
+              <label htmlFor="sell-orig-price" className="text-xs font-medium text-[#2B241E]">
+                Original MRP (optional)
               </label>
-              <textarea
-                id="sell-desc"
-                rows={4}
-                required
-                minLength={BLUEPRINT_LIMITS.minDescription}
-                maxLength={BLUEPRINT_LIMITS.maxDescription}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Note any wear, marks, included accessories, or why you are passing it on."
-                className="mt-1.5 w-full rounded-lg border border-[#DDD3C4] bg-[#FCF9F4] px-3.5 py-2.5 text-sm text-[#2B241E]"
+              <input
+                id="sell-orig-price"
+                type="number"
+                step="1"
+                min="0"
+                max="1000000"
+                value={originalPrice}
+                onChange={(e) => setOriginalPrice(e.target.value)}
+                placeholder="2500"
+                className="mt-1.5 w-full rounded-lg border border-[#DDD3C4] bg-[#FCF9F4] px-3.5 py-2.5 font-mono text-sm text-[#2B241E]"
               />
             </div>
           </div>
 
-          {/* Animated category-specific questions */}
-          <div
-            key={category}
-            className="animate-tab-panel rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] p-5 shadow-[0_10px_24px_-16px_rgba(43,36,30,0.12)]"
-          >
-            <div className="mb-4 border-b border-[#ECE4D7] pb-3">
-              <h2 className="font-display text-lg font-semibold text-[#2B241E]">
-                {CATEGORY_LABELS[category]} details
-              </h2>
-              <p className="mt-0.5 text-xs text-[#65594E]">
-                Shown neatly inside your listing so buyers get the facts up front.
+          <div>
+            <label htmlFor="sell-desc" className="text-xs font-medium text-[#2B241E]">
+              Condition description *
+            </label>
+            <textarea
+              id="sell-desc"
+              rows={3}
+              required
+              minLength={BLUEPRINT_LIMITS.minDescription}
+              maxLength={BLUEPRINT_LIMITS.maxDescription}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Note any wear, marks, included accessories, or why you are passing it on."
+              className="mt-1.5 w-full rounded-lg border border-[#DDD3C4] bg-[#FCF9F4] px-3.5 py-2.5 text-sm text-[#2B241E]"
+            />
+          </div>
+        </div>
+
+        {/* 3. Animated category-specific questions */}
+        <div
+          key={category}
+          className={`rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] p-5 shadow-[0_10px_24px_-16px_rgba(43,36,30,0.12)] sm:p-6 ${
+            slideDir === 'right' ? 'animate-category-slide-right' : 'animate-category-slide-left'
+          }`}
+        >
+          <div className="mb-4 border-b border-[#ECE4D7] pb-3">
+            <h2 className="font-display text-lg font-semibold text-[#2B241E]">
+              {CATEGORY_LABELS[category]} details
+            </h2>
+            <p className="mt-0.5 text-xs text-[#65594E]">
+              Displayed neatly on your listing so buyers get the facts up front.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {questions.map((q) => {
+              const fieldId = `sell-q-${q.key}`;
+              return (
+                <div
+                  key={q.key}
+                  className={
+                    q.key === 'accessories' || q.key === 'defects' || q.key === 'tyresBrakes'
+                      ? 'sm:col-span-2'
+                      : ''
+                  }
+                >
+                  <label htmlFor={fieldId} className="text-xs font-medium text-[#2B241E]">
+                    {q.label} {q.required ? '*' : ''}
+                  </label>
+                  {q.inputType === 'select' && q.options ? (
+                    <select
+                      id={fieldId}
+                      required={q.required}
+                      value={details[q.key] ?? ''}
+                      onChange={(e) => handleDetailChange(q.key, e.target.value)}
+                      className="mt-1.5 w-full rounded-lg border border-[#DDD3C4] bg-[#F4EFE6] px-3 py-2.5 text-sm text-[#2B241E]"
+                    >
+                      <option value="">Select an option</option>
+                      {q.options.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      id={fieldId}
+                      type="text"
+                      required={q.required}
+                      maxLength={BLUEPRINT_LIMITS.maxDetailValue}
+                      value={details[q.key] ?? ''}
+                      onChange={(e) => handleDetailChange(q.key, e.target.value)}
+                      placeholder={q.placeholder || ''}
+                      className="mt-1.5 w-full rounded-lg border border-[#DDD3C4] bg-[#F4EFE6] px-3 py-2.5 text-sm text-[#2B241E]"
+                    />
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* 4. Compact Product Photo Upload */}
+        <div className="rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] p-4 shadow-[0_10px_24px_-16px_rgba(43,36,30,0.12)] sm:p-5">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <p className="text-sm font-semibold text-[#2B241E]">Product photos *</p>
+              <p className="text-xs text-[#65594E]">
+                Upload up to {MAX_PHOTOS} real photos. First photo is the cover.
               </p>
             </div>
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              {questions.map((q) => {
-                const fieldId = `sell-q-${q.key}`;
-                return (
-                  <div
-                    key={q.key}
-                    className={
-                      q.key === 'accessories' || q.key === 'defects' || q.key === 'tyresBrakes'
-                        ? 'sm:col-span-2'
-                        : ''
-                    }
-                  >
-                    <label htmlFor={fieldId} className="text-xs font-medium text-[#2B241E]">
-                      {q.label} {q.required ? '*' : ''}
-                    </label>
-                    {q.inputType === 'select' && q.options ? (
-                      <select
-                        id={fieldId}
-                        required={q.required}
-                        value={details[q.key] ?? ''}
-                        onChange={(e) => handleDetailChange(q.key, e.target.value)}
-                        className="mt-1.5 w-full rounded-lg border border-[#DDD3C4] bg-[#F4EFE6] px-3 py-2.5 text-sm text-[#2B241E]"
-                      >
-                        <option value="">Select an option</option>
-                        {q.options.map((opt) => (
-                          <option key={opt} value={opt}>
-                            {opt}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <input
-                        id={fieldId}
-                        type="text"
-                        required={q.required}
-                        maxLength={BLUEPRINT_LIMITS.maxDetailValue}
-                        value={details[q.key] ?? ''}
-                        onChange={(e) => handleDetailChange(q.key, e.target.value)}
-                        placeholder={q.placeholder || ''}
-                        className="mt-1.5 w-full rounded-lg border border-[#DDD3C4] bg-[#F4EFE6] px-3 py-2.5 text-sm text-[#2B241E]"
-                      />
-                    )}
-                  </div>
-                );
-              })}
-            </div>
+            <span className="font-mono text-xs text-[#86786A] tabular-nums">
+              {uploadedPhotos.length}/{MAX_PHOTOS}
+            </span>
           </div>
 
-          <label className="flex items-center gap-2.5 text-sm text-[#2B241E]">
-            <input
-              type="checkbox"
-              checked={negotiable}
-              onChange={(e) => setNegotiable(e.target.checked)}
-              className="h-4 w-4 rounded border-[#C7B9A5] accent-[#2F4A3A]"
-            />
-            Open to fair offers in chat
-          </label>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              if (e.target.files) void processFiles(e.target.files);
+            }}
+          />
 
-          {error && (
-            <p className="rounded-lg border border-[#8E352E]/30 bg-[#8E352E]/6 px-3.5 py-2.5 text-xs font-medium text-[#8E352E]">
-              {error}
-            </p>
+          {uploadedPhotos.length === 0 ? (
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragActive(true);
+              }}
+              onDragLeave={() => setDragActive(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragActive(false);
+                if (e.dataTransfer.files) void processFiles(e.dataTransfer.files);
+              }}
+              className={`mt-3 flex h-32 w-full items-center justify-center gap-4 rounded-xl border-2 border-dashed px-5 text-left transition-all duration-200 sm:h-36 ${
+                dragActive
+                  ? 'border-[#2F4A3A] bg-[#E9EFEA]/70'
+                  : 'border-[#C7B9A5] bg-[#F4EFE6]/65 hover:border-[#2F4A3A] hover:bg-[#E9EFEA]/45'
+              }`}
+            >
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#DDD3C4] bg-[#FCF9F4] text-[#2F4A3A] shadow-sm">
+                <Upload className="h-4 w-4" />
+              </div>
+              <div>
+                <p className="text-sm font-semibold text-[#2B241E]">
+                  {uploadingPhotos ? 'Preparing photos...' : 'Choose or drop photos'}
+                </p>
+                <p className="mt-0.5 text-xs text-[#86786A]">
+                  JPG, PNG, or WebP · Max {MAX_PHOTOS} images
+                </p>
+              </div>
+            </button>
+          ) : (
+            <div className="mt-3 flex flex-wrap items-center gap-3">
+              {uploadedPhotos.map((src, idx) => (
+                <div
+                  key={`upload-${idx}`}
+                  className={`group relative h-20 w-20 overflow-hidden rounded-lg border-2 sm:h-24 sm:w-24 ${
+                    idx === 0 ? 'border-[#2F4A3A]' : 'border-[#DDD3C4]'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleSetCover(idx)}
+                    title={idx === 0 ? 'Cover photo' : 'Make cover photo'}
+                    className="h-full w-full"
+                  >
+                    <img
+                      src={src}
+                      alt={`Uploaded photo ${idx + 1}`}
+                      className="h-full w-full object-cover"
+                    />
+                  </button>
+                  {idx === 0 && (
+                    <span className="pointer-events-none absolute bottom-1 left-1 inline-flex items-center gap-0.5 rounded bg-[#2B241E]/85 px-1.5 py-0.5 text-[9px] font-medium text-[#FCF9F4]">
+                      <Star className="h-2.5 w-2.5 fill-current" />
+                      Cover
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    aria-label={`Remove photo ${idx + 1}`}
+                    onClick={() => handleRemovePhoto(idx)}
+                    className="absolute top-1 right-1 inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#2B241E]/85 text-white hover:bg-[#8E352E]"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              ))}
+
+              {uploadedPhotos.length < MAX_PHOTOS && (
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="flex h-20 w-20 flex-col items-center justify-center rounded-lg border border-dashed border-[#C7B9A5] bg-[#F4EFE6] text-[#65594E] transition-colors hover:border-[#2F4A3A] hover:text-[#2F4A3A] sm:h-24 sm:w-24"
+                >
+                  <ImagePlus className="h-4 w-4" />
+                  <span className="mt-1 text-[10px] font-medium">Add photo</span>
+                </button>
+              )}
+            </div>
           )}
+        </div>
 
+        {/* 5. Optional summary preview of entered category answers */}
+        {answeredPreview.length > 0 && (
+          <div className="animate-tab-panel rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] p-4 shadow-[0_8px_20px_-14px_rgba(43,36,30,0.1)]">
+            <p className="text-xs font-semibold text-[#2B241E]">Listing summary</p>
+            <dl className="mt-2 divide-y divide-[#ECE4D7] text-xs">
+              {answeredPreview.map((entry) => (
+                <div key={entry.label} className="flex justify-between gap-3 py-1.5">
+                  <dt className="text-[#86786A]">{entry.label}</dt>
+                  <dd className="text-right font-medium text-[#2B241E]">{entry.value}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        )}
+
+        {/* 6. Toggle switch + privacy note + final Publish listing button at the very end */}
+        <div className="rounded-xl border border-[#DDD3C4] bg-[#FCF9F4]/90 p-4 sm:p-5">
+          <ToggleSwitch
+            id="sell-negotiable-toggle"
+            checked={negotiable}
+            onChange={setNegotiable}
+            label="Open to fair offers in chat"
+            description="Lets buyers propose a counter-offer inside private messaging."
+          />
+
+          <p className="mt-3 border-t border-[#ECE4D7] pt-3 text-xs leading-relaxed text-[#65594E]">
+            Meetup times and locations are decided directly in chat. Your phone number stays private, and you can toggle the status between <strong>Available</strong> and <strong>Sold</strong> anytime in Account.
+          </p>
+        </div>
+
+        {error && (
+          <p className="rounded-lg border border-[#8E352E]/30 bg-[#8E352E]/6 px-3.5 py-2.5 text-xs font-medium text-[#8E352E]">
+            {error}
+          </p>
+        )}
+
+        <div className="flex justify-end pt-1">
           <button
             type="submit"
             disabled={submitting || uploadingPhotos}
-            className="btn-kinetic w-full rounded-lg bg-[#2F4A3A] px-6 py-3 text-sm font-medium text-white hover:bg-[#23382C] disabled:opacity-50 sm:w-auto"
+            className="btn-kinetic min-h-[46px] w-full rounded-lg bg-[#2F4A3A] px-8 py-3 text-sm font-semibold text-white hover:bg-[#23382C] disabled:opacity-50 sm:w-auto"
           >
             {submitting ? 'Publishing...' : 'Publish listing'}
           </button>
-        </div>
-
-        {/* Right: Real Product Photo Upload & Uploaded Preview */}
-        <div className="space-y-5 lg:col-span-5 lg:sticky lg:top-24 lg:self-start">
-          <div className="rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] p-5 shadow-[0_12px_28px_-16px_rgba(43,36,30,0.14)]">
-            <div className="flex items-center justify-between">
-              <p className="text-sm font-semibold text-[#2B241E]">
-                Product photos *
-              </p>
-              <span className="font-mono text-xs text-[#86786A] tabular-nums">
-                {uploadedPhotos.length}/{MAX_PHOTOS}
-              </span>
-            </div>
-            <p className="mt-1 text-xs text-[#65594E]">
-              Upload clear pictures of your actual item. The first photo becomes the cover.
-            </p>
-
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              multiple
-              className="hidden"
-              onChange={(e) => {
-                if (e.target.files) void processFiles(e.target.files);
-              }}
-            />
-
-            {/* Primary uploaded photo preview or empty upload dropzone */}
-            {uploadedPhotos.length === 0 ? (
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setDragActive(true);
-                }}
-                onDragLeave={() => setDragActive(false)}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setDragActive(false);
-                  if (e.dataTransfer.files) void processFiles(e.dataTransfer.files);
-                }}
-                className={`mt-4 flex aspect-[4/3] w-full flex-col items-center justify-center rounded-xl border-2 border-dashed p-6 text-center transition-all duration-200 ${
-                  dragActive
-                    ? 'border-[#2F4A3A] bg-[#E9EFEA]/70 scale-[1.01]'
-                    : 'border-[#C7B9A5] bg-[#F4EFE6]/70 hover:border-[#2F4A3A] hover:bg-[#E9EFEA]/45'
-                }`}
-              >
-                <div className="flex h-12 w-12 items-center justify-center rounded-full border border-[#DDD3C4] bg-[#FCF9F4] text-[#2F4A3A] shadow-sm">
-                  <Upload className="h-5 w-5" />
-                </div>
-                <p className="mt-3 text-sm font-semibold text-[#2B241E]">
-                  {uploadingPhotos ? 'Preparing photos...' : 'Upload product photos'}
-                </p>
-                <p className="mt-1 text-xs text-[#86786A]">
-                  Tap to browse or drag images here (up to {MAX_PHOTOS})
-                </p>
-              </button>
-            ) : (
-              <div className="mt-4 space-y-3">
-                {/* Main preview of first uploaded photo */}
-                <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl border border-[#DDD3C4] bg-[#ECE4D7] shadow-sm">
-                  <img
-                    src={uploadedPhotos[0]}
-                    alt="Cover preview"
-                    className="h-full w-full object-cover animate-tab-panel"
-                  />
-                  <span className="absolute top-3 left-3 inline-flex items-center gap-1 rounded bg-[#2B241E]/80 px-2 py-0.5 text-[11px] font-medium text-[#FCF9F4] backdrop-blur-sm">
-                    <Star className="h-3 w-3 fill-current" />
-                    Cover photo
-                  </span>
-                  <button
-                    type="button"
-                    aria-label="Remove cover photo"
-                    onClick={() => handleRemovePhoto(0)}
-                    className="btn-ghost-kinetic absolute top-3 right-3 inline-flex h-8 w-8 items-center justify-center rounded-full border border-[#DDD3C4] bg-[#FCF9F4]/95 text-[#2B241E] hover:text-[#8E352E]"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
-
-                {/* Thumbnail strip + add more button */}
-                <div className="grid grid-cols-4 gap-2">
-                  {uploadedPhotos.map((src, idx) => (
-                    <div
-                      key={`upload-${idx}`}
-                      className={`group relative aspect-square overflow-hidden rounded-lg border-2 ${
-                        idx === 0 ? 'border-[#2F4A3A]' : 'border-[#DDD3C4]'
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => handleSetCover(idx)}
-                        title={idx === 0 ? 'Cover photo' : 'Make cover photo'}
-                        className="h-full w-full"
-                      >
-                        <img src={src} alt={`Uploaded photo ${idx + 1}`} className="h-full w-full object-cover" />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`Remove photo ${idx + 1}`}
-                        onClick={() => handleRemovePhoto(idx)}
-                        className="absolute top-1 right-1 inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#2B241E]/80 text-white opacity-90 hover:bg-[#8E352E]"
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
-                    </div>
-                  ))}
-
-                  {uploadedPhotos.length < MAX_PHOTOS && (
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="flex aspect-square flex-col items-center justify-center rounded-lg border border-dashed border-[#C7B9A5] bg-[#F4EFE6] text-[#65594E] transition-colors hover:border-[#2F4A3A] hover:text-[#2F4A3A]"
-                    >
-                      <ImagePlus className="h-4 w-4" />
-                      <span className="mt-1 text-[10px] font-medium">Add</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {answeredPreview.length > 0 && (
-            <div className="animate-tab-panel rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] p-4 shadow-[0_8px_20px_-14px_rgba(43,36,30,0.1)]">
-              <p className="text-xs font-semibold text-[#2B241E]">Listing summary</p>
-              <dl className="mt-2.5 divide-y divide-[#ECE4D7] text-xs">
-                {answeredPreview.map((entry) => (
-                  <div key={entry.label} className="flex justify-between gap-3 py-1.5">
-                    <dt className="text-[#86786A]">{entry.label}</dt>
-                    <dd className="text-right font-medium text-[#2B241E]">{entry.value}</dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-          )}
-
-          <p className="px-1 text-xs leading-relaxed text-[#65594E]">
-            Meetup times and spots are arranged inside chat. Your phone number stays private, and you can switch the listing between <strong>Available</strong> and <strong>Sold</strong> anytime in Account.
-          </p>
         </div>
       </form>
     </section>

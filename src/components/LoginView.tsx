@@ -13,7 +13,7 @@ interface LoginViewProps {
 export function LoginView({
   onGoogleSignIn,
   onEnterDemo,
-  title = 'Sign in to QuadMarket',
+  title = 'Sign in to CampusRelay',
   subtitle = 'Buy with confidence, manage your listings, and coordinate campus handovers privately.',
 }: LoginViewProps) {
   const [demoName, setDemoName] = useState(DEFAULT_DEMO_PROFILE.displayName);

@@ -1,17 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowUpRight,
   Bell,
-  Bike,
-  BookOpen,
   Heart,
-  Lamp,
-  Laptop,
   MessageSquare,
-  PenTool,
   Search,
   ShieldCheck,
-  Shirt,
 } from 'lucide-react';
 import {
   onAuthStateChanged,
@@ -47,6 +40,8 @@ import { AmbientBackdrop } from './components/AmbientBackdrop';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
+import { IntroSplash } from './components/IntroSplash';
+import { ToggleSwitch } from './components/ToggleSwitch';
 import {
   FlyingCartOverlay,
   RippleButton,
@@ -132,15 +127,6 @@ function writeLocalWishlist(ids: string[]) {
   }
 }
 
-const CATEGORY_META: Record<CategoryId, { icon: typeof Shirt; note: string }> = {
-  clothing: { icon: Shirt, note: 'Hoodies, jackets & layers' },
-  electronics: { icon: Laptop, note: 'Audio, hubs & study gear' },
-  stationery: { icon: PenTool, note: 'Pens, calculators & tools' },
-  books: { icon: BookOpen, note: 'Textbooks & exam notes' },
-  bicycles: { icon: Bike, note: 'Cycles, locks & rides' },
-  dorm: { icon: Lamp, note: 'Lamps, desks & storage' },
-};
-
 function listingToCatalogItem(lst: StudentListing): CatalogItem {
   return {
     id: lst.id,
@@ -177,11 +163,13 @@ function QuadMarketApp() {
   const [demoConversations, setDemoConversations] = useState<ConversationRecord[]>(DEMO_CONVERSATIONS);
   const [demoMessagesMap, setDemoMessagesMap] = useState<Record<string, ChatMessageRecord[]>>(DEMO_MESSAGES);
 
+  const [showIntro, setShowIntro] = useState(true);
   const [view, setView] = useState<AppView>('home');
   const [selectedProduct, setSelectedProduct] = useState<CatalogItem | null>(null);
   const [quickViewItem, setQuickViewItem] = useState<CatalogItem | null>(null);
 
   const [selectedCategory, setSelectedCategory] = useState<CategoryId | 'all'>('all');
+  const [categorySlideDir, setCategorySlideDir] = useState<'right' | 'left'>('right');
   const [onlyWishlist, setOnlyWishlist] = useState(false);
   const [hideSold, setHideSold] = useState(false);
   const [savedIds, setSavedIds] = useState<string[]>(() => readLocalWishlist());
@@ -1139,21 +1127,6 @@ function QuadMarketApp() {
     [allCatalog, savedIds]
   );
 
-  const categoryCounts = useMemo(() => {
-    const counts: Record<CategoryId, number> = {
-      clothing: 0,
-      electronics: 0,
-      stationery: 0,
-      books: 0,
-      bicycles: 0,
-      dorm: 0,
-    };
-    allCatalog.forEach((item) => {
-      counts[item.category] = (counts[item.category] || 0) + 1;
-    });
-    return counts;
-  }, [allCatalog]);
-
   const filteredCatalog = useMemo(() => {
     const queryLower = searchQuery.trim().toLowerCase();
     const list = allCatalog.filter((item) => {
@@ -1192,9 +1165,30 @@ function QuadMarketApp() {
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
   };
 
+  const getCategoryOrderIndex = (cat: CategoryId | 'all' | 'saved') => {
+    if (cat === 'all') return 0;
+    if (cat === 'saved') return CATEGORIES.length + 1;
+    const idx = CATEGORIES.findIndex((c) => c.id === cat);
+    return idx === -1 ? 0 : idx + 1;
+  };
+
+  const switchCategoryTab = (next: CategoryId | 'all' | 'saved') => {
+    const currentKey: CategoryId | 'all' | 'saved' = onlyWishlist ? 'saved' : selectedCategory;
+    if (next === currentKey && next !== 'saved') return;
+    const prevIdx = getCategoryOrderIndex(currentKey);
+    const nextIdx = getCategoryOrderIndex(next);
+    setCategorySlideDir(nextIdx >= prevIdx ? 'right' : 'left');
+
+    if (next === 'saved') {
+      setOnlyWishlist((prev) => !prev);
+    } else {
+      setSelectedCategory(next);
+      setOnlyWishlist(false);
+    }
+  };
+
   const handleSelectCategory = (category: CategoryId) => {
-    setSelectedCategory(category);
-    setOnlyWishlist(false);
+    switchCategoryTab(category);
     setView('shop');
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
   };
@@ -1213,6 +1207,7 @@ function QuadMarketApp() {
 
   return (
     <div className="relative flex min-h-screen flex-col overflow-x-clip bg-transparent text-[#2B241E]">
+      {showIntro && <IntroSplash onDone={() => setShowIntro(false)} />}
       <AmbientBackdrop />
 
       <div className="relative z-10 flex min-h-screen flex-col">
@@ -1229,104 +1224,44 @@ function QuadMarketApp() {
 
         <main className="flex-1">
           {view === 'home' && (
-            <section className="animate-view-switch mx-auto max-w-7xl px-4 pt-8 pb-10 sm:px-6 sm:pt-12 sm:pb-12 lg:px-8 lg:pt-14">
-              <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12 lg:gap-12">
-                <div className="flex flex-col justify-center lg:col-span-6">
-                  <p className="text-xs font-semibold tracking-wider text-[#8C6A43] uppercase">
-                    Campus Peer Marketplace
-                  </p>
-                  <h1 className="mt-3 font-display text-[clamp(2.25rem,4.5vw,3.75rem)] font-medium leading-[1.06] tracking-[-0.02em] text-[#2B241E] [text-wrap:balance]">
-                    Buy and sell campus essentials, <em className="italic font-normal text-[#2F4A3A]">directly</em>.
-                  </h1>
-                  <p className="mt-4 max-w-lg text-[15px] leading-[1.68] text-[#65594E]">
-                    A quieter, more reliable place for students to trade verified pre-owned gear—with honest condition details, private messaging, and zero outside clutter.
-                  </p>
+            <section className="animate-view-switch mx-auto max-w-4xl px-4 pt-10 pb-8 text-center sm:px-6 sm:pt-14 sm:pb-10 lg:px-8 lg:pt-16">
+              <p className="text-xs font-semibold tracking-[0.14em] text-[#8C6A43] uppercase">
+                Campus Peer Exchange
+              </p>
+              <h1 className="mt-3 font-display text-[clamp(2.35rem,5vw,4rem)] font-medium leading-[1.06] tracking-[-0.02em] text-[#2B241E] [text-wrap:balance]">
+                Pass on what you’ve <em className="italic font-normal text-[#2F4A3A]">outgrown</em>, find what’s <em className="italic font-normal text-[#2F4A3A]">next</em>.
+              </h1>
+              <p className="mx-auto mt-4 max-w-2xl text-[15px] leading-[1.7] text-[#65594E] sm:text-base">
+                <span className="font-brand font-bold tracking-[-0.02em] text-[#2B241E]">CampusRelay</span> connects students looking to pass along well-kept textbooks, gear, apparel, and everyday essentials directly within campus.
+              </p>
 
-                  <div className="mt-7 flex flex-wrap items-center gap-3.5 sm:mt-8">
-                    <RippleButton
-                      onClick={scrollToCatalog}
-                      className="btn-kinetic min-h-[44px] rounded-lg bg-[#2F4A3A] px-6 py-3 text-sm font-medium text-[#FCF9F4] hover:bg-[#23382C]"
-                    >
-                      Browse Shop
-                    </RippleButton>
-                    <button
-                      type="button"
-                      onClick={() => handleNavigate('sell')}
-                      className="btn-ghost-kinetic min-h-[44px] rounded-lg border border-[#C7B9A5]/85 bg-[#FCF9F4] px-5 py-3 text-sm font-medium text-[#2B241E] hover:border-[#2F4A3A]"
-                    >
-                      Sell an item
-                    </button>
-                  </div>
-
-                  {!activeUid && (
-                    <button
-                      type="button"
-                      onClick={() => handleNavigate('account')}
-                      className="mt-5 w-fit text-xs font-medium text-[#2F4A3A] underline decoration-[#2F4A3A]/40 underline-offset-4 transition-colors hover:decoration-[#2F4A3A]"
-                    >
-                      Sign in or try the Demo Student Account →
-                    </button>
-                  )}
-                </div>
-
-                {/* Tactile interactive category showcase replacing giant hero photograph */}
-                <div className="lg:col-span-6">
-                  <div className="relative">
-                    <div
-                      aria-hidden="true"
-                      className="absolute -inset-2 -right-2.5 -bottom-2.5 rotate-[0.65deg] rounded-2xl border border-[#2B241E]/8 bg-[#E6DDCE]/75"
-                    />
-                    <div className="vellum-panel relative rounded-2xl p-4 sm:p-6">
-                      <div className="mb-4 flex items-center justify-between border-b border-[#DDD3C4]/80 pb-3">
-                        <p className="font-display text-base font-semibold text-[#2B241E]">
-                          Explore by category
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => handleNavigate('shop')}
-                          className="text-xs font-medium text-[#2F4A3A] hover:underline"
-                        >
-                          View all →
-                        </button>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                        {CATEGORIES.map((cat) => {
-                          const meta = CATEGORY_META[cat.id];
-                          const Icon = meta.icon;
-                          const count = categoryCounts[cat.id] || 0;
-                          return (
-                            <button
-                              key={cat.id}
-                              type="button"
-                              onClick={() => handleSelectCategory(cat.id)}
-                              className="btn-ghost-kinetic group flex flex-col justify-between rounded-xl border border-[#DDD3C4]/90 bg-[#FCF9F4] p-3.5 text-left transition-all duration-150 hover:border-[#2F4A3A]/55 hover:bg-[#FDFBF7] sm:p-4"
-                            >
-                              <div className="flex w-full items-start justify-between">
-                                <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#DDD3C4]/80 bg-[#F4EFE6] text-[#2F4A3A] transition-colors group-hover:bg-[#2F4A3A] group-hover:text-[#FCF9F4]">
-                                  <Icon className="h-4 w-4" strokeWidth={1.85} />
-                                </span>
-                                <ArrowUpRight className="h-3.5 w-3.5 text-[#86786A] opacity-60 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[#2F4A3A] group-hover:opacity-100" />
-                              </div>
-                              <div className="mt-4">
-                                <p className="font-display text-sm font-semibold text-[#2B241E]">
-                                  {cat.label}
-                                </p>
-                                <p className="mt-0.5 line-clamp-1 text-[11px] text-[#86786A]">
-                                  {meta.note}
-                                </p>
-                                <p className="mt-2 font-mono text-[11px] font-medium tabular-nums text-[#2F4A3A]">
-                                  {count} {count === 1 ? 'listing' : 'listings'}
-                                </p>
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </div>
-                </div>
+              <div className="mt-7 flex flex-wrap items-center justify-center gap-3.5 sm:mt-8">
+                <RippleButton
+                  onClick={scrollToCatalog}
+                  className="btn-kinetic min-h-[44px] rounded-lg bg-[#2F4A3A] px-7 py-3 text-sm font-medium text-[#FCF9F4] hover:bg-[#23382C]"
+                >
+                  Browse Shop
+                </RippleButton>
+                <button
+                  type="button"
+                  onClick={() => handleNavigate('sell')}
+                  className="btn-ghost-kinetic min-h-[44px] rounded-lg border border-[#C7B9A5]/85 bg-[#FCF9F4] px-6 py-3 text-sm font-medium text-[#2B241E] hover:border-[#2F4A3A]"
+                >
+                  Sell an item
+                </button>
               </div>
+
+              {!activeUid && (
+                <div className="mt-5">
+                  <button
+                    type="button"
+                    onClick={() => handleNavigate('account')}
+                    className="text-xs font-medium text-[#2F4A3A] underline decoration-[#2F4A3A]/40 underline-offset-4 transition-colors hover:decoration-[#2F4A3A]"
+                  >
+                    Sign in or try the Demo Student Account →
+                  </button>
+                </div>
+              )}
             </section>
           )}
 
@@ -1341,32 +1276,27 @@ function QuadMarketApp() {
                     {view === 'shop' ? 'Shop' : 'Latest on campus'}
                   </h2>
                   <p className="mt-1 text-sm text-[#65594E]">
-                    Pre-owned goods listed directly by students, priced fairly in INR.
+                    Pre-owned goods listed directly by students across campus.
                   </p>
                 </div>
 
-                <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-[#65594E]">
-                  <input
-                    type="checkbox"
-                    checked={hideSold}
-                    onChange={(e) => setHideSold(e.target.checked)}
-                    className="h-4 w-4 rounded border-[#C7B9A5] accent-[#2F4A3A]"
-                  />
-                  Hide sold items
-                </label>
+                <ToggleSwitch
+                  id="hide-sold-toggle"
+                  checked={hideSold}
+                  onChange={setHideSold}
+                  label="Hide sold items"
+                  compact
+                />
               </div>
 
               <div className="vellum-panel mt-5 flex flex-col gap-3 rounded-xl px-3.5 py-3 sm:mt-6 sm:px-4 sm:py-3.5 lg:flex-row lg:items-center lg:justify-between">
                 <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5 lg:pb-0">
                   <button
                     type="button"
-                    onClick={() => {
-                      setSelectedCategory('all');
-                      setOnlyWishlist(false);
-                    }}
+                    onClick={() => switchCategoryTab('all')}
                     className={`btn-tab-pill shrink-0 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-medium ${
                       selectedCategory === 'all' && !onlyWishlist
-                        ? 'is-active bg-[#2F4A3A] text-white'
+                        ? 'is-active bg-[#2F4A3A] text-white shadow-[0_3px_10px_-3px_rgba(47,74,58,0.45)]'
                         : 'text-[#65594E] hover:bg-[#ECE4D7] hover:text-[#2B241E]'
                     }`}
                   >
@@ -1376,13 +1306,10 @@ function QuadMarketApp() {
                     <button
                       key={cat.id}
                       type="button"
-                      onClick={() => {
-                        setSelectedCategory(cat.id);
-                        setOnlyWishlist(false);
-                      }}
+                      onClick={() => switchCategoryTab(cat.id)}
                       className={`btn-tab-pill shrink-0 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-medium ${
                         selectedCategory === cat.id && !onlyWishlist
-                          ? 'is-active bg-[#2F4A3A] text-white'
+                          ? 'is-active bg-[#2F4A3A] text-white shadow-[0_3px_10px_-3px_rgba(47,74,58,0.45)]'
                           : 'text-[#65594E] hover:bg-[#ECE4D7] hover:text-[#2B241E]'
                       }`}
                     >
@@ -1391,7 +1318,7 @@ function QuadMarketApp() {
                   ))}
                   <button
                     type="button"
-                    onClick={() => setOnlyWishlist((prev) => !prev)}
+                    onClick={() => switchCategoryTab('saved')}
                     className={`btn-tab-pill inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3.5 py-2 text-xs font-medium ${
                       onlyWishlist
                         ? 'is-active border-[#8E352E]/30 bg-[#8E352E]/10 text-[#8E352E]'
@@ -1435,7 +1362,11 @@ function QuadMarketApp() {
               ) : filteredCatalog.length > 0 ? (
                 <div
                   key={`${selectedCategory}-${onlyWishlist}-${hideSold}-${sortBy}`}
-                  className="animate-tab-panel mt-7 grid grid-cols-1 gap-x-6 gap-y-7 sm:mt-9 sm:grid-cols-2 sm:gap-x-7 sm:gap-y-9 lg:grid-cols-3"
+                  className={`mt-7 grid grid-cols-1 gap-x-6 gap-y-7 sm:mt-9 sm:grid-cols-2 sm:gap-x-7 sm:gap-y-9 lg:grid-cols-3 ${
+                    categorySlideDir === 'right'
+                      ? 'animate-category-slide-right'
+                      : 'animate-category-slide-left'
+                  }`}
                 >
                   {filteredCatalog.map((item, idx) => (
                     <ProductCard
@@ -1498,7 +1429,21 @@ function QuadMarketApp() {
           )}
 
           {view === 'home' && (
-            <section className="mx-auto mt-10 max-w-7xl px-4 sm:mt-12 sm:px-6 lg:px-8">
+            <section className="mx-auto mt-10 max-w-7xl space-y-6 px-4 sm:mt-12 sm:space-y-8 sm:px-6 lg:px-8">
+              <div className="vellum-panel rounded-2xl px-6 py-8 sm:px-10 sm:py-10">
+                <div className="mx-auto max-w-3xl text-center">
+                  <p className="text-xs font-semibold tracking-[0.14em] text-[#8C6A43] uppercase">
+                    About CampusRelay
+                  </p>
+                  <h2 className="mt-2.5 font-display text-2xl font-medium tracking-tight text-[#2B241E] sm:text-3xl [text-wrap:balance]">
+                    Good things deserve another semester, not a dusty shelf.
+                  </h2>
+                  <p className="mt-4 text-[15px] leading-[1.78] text-[#65594E]">
+                    Every term ends with calculators packed away, bikes left idle, and perfectly good jackets or textbooks searching for their next owner. <span className="font-brand font-bold tracking-[-0.02em] text-[#2B241E]">CampusRelay</span> was built to keep those handoffs simple and trustworthy—a calm campus noticeboard where real photos, honest details, and private conversations replace noisy group chats and awkward strangers.
+                  </p>
+                </div>
+              </div>
+
               <div className="vellum-panel grid grid-cols-1 gap-7 rounded-2xl p-6 sm:p-8 md:grid-cols-3 md:gap-8 md:p-10">
                 <div>
                   <MessageSquare className="h-5 w-5 text-[#2F4A3A]" />

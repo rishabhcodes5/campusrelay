@@ -706,7 +706,7 @@ export function CartDrawer({
                   <p className="text-xs font-medium text-[#2B241E]">Payment method</p>
                   <span className="inline-flex items-center gap-1 text-[11px] text-[#65594E]">
                     <Lock className="h-3 w-3" />
-                    {gateway.stripeConfigured ? 'Stripe Secure' : 'Test Mode (INR)'}
+                    {gateway.stripeConfigured ? 'Stripe Secure' : 'Test Mode'}
                   </span>
                 </div>
 

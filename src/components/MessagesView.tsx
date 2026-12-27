@@ -199,7 +199,7 @@ export function MessagesView({
     e.preventDefault();
     const val = Number(offerAmount);
     if (!Number.isFinite(val) || val <= 0 || val > BLUEPRINT_LIMITS.maxPrice) {
-      setError('Enter a valid amount in rupees.');
+      setError('Enter a valid offer amount.');
       return;
     }
     void sendMessage('offer', `Would you take ${formatPrice(val)} for ${activeConv?.listingTitle}?`, val);

@@ -52,9 +52,9 @@ export function Header({
         <button
           type="button"
           onClick={() => handleSelect('home')}
-          className="shrink-0 whitespace-nowrap font-display text-[20px] font-semibold tracking-tight text-[#2B241E] transition-all hover:opacity-75 active:scale-[0.98] sm:text-[22px]"
+          className="font-brand shrink-0 whitespace-nowrap text-[19px] font-extrabold tracking-[-0.03em] text-[#2B241E] transition-all hover:opacity-75 active:scale-[0.98] sm:text-[21px]"
         >
-          QuadMarket
+          CampusRelay
         </button>
 
         {/* Zone 2: Exact 4 core sections — Shop, Sell, Chats, Account */}
