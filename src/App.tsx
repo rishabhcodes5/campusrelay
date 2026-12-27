@@ -164,6 +164,7 @@ function QuadMarketApp() {
   const [demoMessagesMap, setDemoMessagesMap] = useState<Record<string, ChatMessageRecord[]>>(DEMO_MESSAGES);
 
   const [showIntro, setShowIntro] = useState(true);
+  const [siteMounted, setSiteMounted] = useState(false);
   const [view, setView] = useState<AppView>('home');
   const [selectedProduct, setSelectedProduct] = useState<CatalogItem | null>(null);
   const [quickViewItem, setQuickViewItem] = useState<CatalogItem | null>(null);
@@ -1205,12 +1206,24 @@ function QuadMarketApp() {
 
   const showCatalogPage = view === 'home' || view === 'shop';
 
-  return (
-    <div className="relative flex min-h-screen flex-col overflow-x-clip bg-transparent text-[#2B241E]">
-      {showIntro && <IntroSplash onDone={() => setShowIntro(false)} />}
-      <AmbientBackdrop />
+  const handleIntroReveal = useCallback(() => {
+    setSiteMounted(true);
+  }, []);
 
-      <div className="relative z-10 flex min-h-screen flex-col">
+  const handleIntroDone = useCallback(() => {
+    setShowIntro(false);
+  }, []);
+
+  return (
+    <div className="relative flex min-h-screen flex-col overflow-x-clip bg-[#F4EFE6] text-[#2B241E]">
+      {showIntro && (
+        <IntroSplash onReveal={handleIntroReveal} onDone={handleIntroDone} />
+      )}
+      {siteMounted && (
+        <>
+          <AmbientBackdrop />
+
+          <div className="relative z-10 flex min-h-screen flex-col">
         <Header
           currentView={view}
           onNavigate={handleNavigate}
@@ -1614,6 +1627,8 @@ function QuadMarketApp() {
         >
           {toast}
         </div>
+      )}
+        </>
       )}
     </div>
   );

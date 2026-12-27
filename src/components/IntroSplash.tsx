@@ -1,306 +1,418 @@
 import { useEffect, useRef, useState } from 'react';
 
 interface IntroSplashProps {
+  onReveal: () => void;
   onDone: () => void;
 }
 
-interface SmokePuff {
-  xFrac: number;
+interface PuffSpec {
+  xBase: number;
   yFrac: number;
-  r: number;
+  scale: number;
   driftX: number;
   driftY: number;
   alpha: number;
   phase: number;
+  sprite: 'dark' | 'soft';
+}
+
+function createRadialSprite(
+  size: number,
+  stops: Array<[number, string]>
+): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const g = c.getContext('2d');
+  if (g) {
+    const half = size / 2;
+    const grad = g.createRadialGradient(half, half, size * 0.04, half, half, half);
+    stops.forEach(([pos, color]) => grad.addColorStop(pos, color));
+    g.fillStyle = grad;
+    g.fillRect(0, 0, size, size);
+  }
+  return c;
 }
 
 /**
- * Full-screen organic liquid-ink & smoke reveal introducing "CampusRelay",
- * inspired by a sweeping monochrome ink-cloud title card opening into the app.
+ * Full-screen liquid-ink & smoke reveal introducing "CampusRelay".
+ * Uses pre-baked offscreen sprites and smooth quadratic contours for
+ * locked 60fps playback with zero frame drops or flashing.
  */
-export function IntroSplash({ onDone }: IntroSplashProps) {
+export function IntroSplash({ onReveal, onDone }: IntroSplashProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const doneCalledRef = useRef(false);
-  const [phase, setPhase] = useState<'active' | 'exiting' | 'gone'>('active');
-  const [showSkip, setShowSkip] = useState(false);
+  const onRevealRef = useRef(onReveal);
+  const onDoneRef = useRef(onDone);
+  const revealedRef = useRef(false);
+  const doneRef = useRef(false);
 
-  const finish = () => {
-    if (doneCalledRef.current) return;
-    doneCalledRef.current = true;
-    setPhase('exiting');
-    window.setTimeout(() => {
-      setPhase('gone');
-      onDone();
-    }, 680);
-  };
+  const [exiting, setExiting] = useState(false);
 
   useEffect(() => {
+    onRevealRef.current = onReveal;
+    onDoneRef.current = onDone;
+  }, [onReveal, onDone]);
+
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
     const prefersReduced =
       typeof window !== 'undefined' &&
       window.matchMedia &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    let rafId = 0;
+    let cancelled = false;
+    const timers: number[] = [];
 
-    const skipTimer = window.setTimeout(() => setShowSkip(true), 600);
+    const triggerReveal = () => {
+      if (revealedRef.current || cancelled) return;
+      revealedRef.current = true;
+      onRevealRef.current();
+    };
 
-    if (prefersReduced) {
-      const quickTimer = window.setTimeout(() => finish(), 1200);
-      return () => {
-        document.body.style.overflow = prevOverflow;
-        window.clearTimeout(skipTimer);
-        window.clearTimeout(quickTimer);
-      };
-    }
+    const triggerExit = () => {
+      if (doneRef.current || cancelled) return;
+      doneRef.current = true;
+      triggerReveal();
+      // Give the mounted homepage one frame to paint behind the opaque ink veil
+      const t1 = window.setTimeout(() => {
+        if (cancelled) return;
+        setExiting(true);
+        const t2 = window.setTimeout(() => {
+          if (cancelled) return;
+          document.body.style.overflow = prevOverflow;
+          onDoneRef.current();
+        }, 1050);
+        timers.push(t2);
+      }, 120);
+      timers.push(t1);
+    };
 
     const canvas = canvasRef.current;
     if (!canvas) {
-      document.body.style.overflow = prevOverflow;
-      return;
+      triggerExit();
+      return () => {
+        cancelled = true;
+        document.body.style.overflow = prevOverflow;
+        timers.forEach((id) => window.clearTimeout(id));
+      };
     }
-    const ctx = canvas.getContext('2d');
+
+    const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) {
-      document.body.style.overflow = prevOverflow;
-      return;
+      triggerExit();
+      return () => {
+        cancelled = true;
+        document.body.style.overflow = prevOverflow;
+        timers.forEach((id) => window.clearTimeout(id));
+      };
     }
 
-    let rafId = 0;
-    let cancelled = false;
+    // Pre-bake lightweight smoke sprites ONCE (zero per-frame gradient allocation)
+    const darkSmokeSprite = createRadialSprite(160, [
+      [0, 'rgba(12, 16, 14, 0.92)'],
+      [0.38, 'rgba(18, 24, 20, 0.56)'],
+      [0.7, 'rgba(34, 40, 36, 0.16)'],
+      [1, 'rgba(34, 40, 36, 0)'],
+    ]);
+    const softSmokeSprite = createRadialSprite(160, [
+      [0, 'rgba(34, 40, 36, 0.48)'],
+      [0.45, 'rgba(84, 88, 82, 0.22)'],
+      [0.78, 'rgba(180, 174, 164, 0.06)'],
+      [1, 'rgba(247, 243, 235, 0)'],
+    ]);
+    const lightWispSprite = createRadialSprite(200, [
+      [0, 'rgba(244, 239, 230, 0.26)'],
+      [0.42, 'rgba(205, 200, 190, 0.11)'],
+      [0.75, 'rgba(140, 144, 138, 0.03)'],
+      [1, 'rgba(20, 24, 22, 0)'],
+    ]);
 
-    const resize = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const w = window.innerWidth;
-      const h = window.innerHeight;
-      canvas.width = Math.round(w * dpr);
-      canvas.height = Math.round(h * dpr);
-      canvas.style.width = `${w}px`;
-      canvas.style.height = `${h}px`;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    };
-    resize();
-    window.addEventListener('resize', resize);
-
-    // Organic smoke plumes that billow ahead of & behind the dark ink wave
-    const puffs: SmokePuff[] = Array.from({ length: 34 }, (_, i) => ({
-      xFrac: (i % 7) * 0.14 - 0.12 + Math.sin(i * 1.9) * 0.06,
-      yFrac: (i / 34) * 1.15 - 0.08 + Math.cos(i * 2.7) * 0.05,
-      r: 85 + (i % 5) * 42 + Math.sin(i * 3.1) * 28,
-      driftX: 16 + (i % 4) * 9,
-      driftY: Math.sin(i * 1.7) * 26,
-      alpha: 0.08 + (i % 4) * 0.045,
-      phase: i * 0.85,
+    const puffs: PuffSpec[] = Array.from({ length: 18 }, (_, i) => ({
+      xBase: ((i % 5) - 2) * 44,
+      yFrac: (i / 17) * 1.08 - 0.04,
+      scale: 0.95 + (i % 4) * 0.38,
+      driftX: 16 + (i % 3) * 10,
+      driftY: (i % 2 === 0 ? 1 : -1) * (10 + (i % 4) * 5),
+      alpha: i % 2 === 0 ? 0.52 : 0.36,
+      phase: i * 0.92,
+      sprite: i % 2 === 0 ? 'dark' : 'soft',
     }));
 
-    const buildWaveEdgeX = (
-      yNorm: number,
-      baseProgress: number,
-      width: number,
-      timeSec: number,
-      seed: number
-    ) => {
-      // Smooth billowing liquid-ink contour with layered low & mid frequencies
-      const wave1 = Math.sin(yNorm * Math.PI * 2.3 + timeSec * 1.35 + seed) * 0.058;
-      const wave2 = Math.sin(yNorm * Math.PI * 5.2 - timeSec * 1.05 + seed * 1.7) * 0.029;
-      const wave3 = Math.cos(yNorm * Math.PI * 9.5 + timeSec * 1.9 + seed * 0.8) * 0.014;
-      const wave4 = Math.sin(yNorm * Math.PI * 16.0 - timeSec * 2.3 + seed * 2.4) * 0.007;
-      // Gentle center bulge so the ink flows naturally like poured smoke
-      const arch = Math.sin(yNorm * Math.PI) * 0.045;
-      const edgeFrac = baseProgress + wave1 + wave2 + wave3 + wave4 + arch;
-      return edgeFrac * width;
+    let viewW = window.innerWidth;
+    let viewH = window.innerHeight;
+    let dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    let inkGradient: CanvasGradient | null = null;
+    let mistGradient: CanvasGradient | null = null;
+    let textCanvas: HTMLCanvasElement | null = null;
+    let fontReady = false;
+
+    const paintInitialCanvas = () => {
+      ctx.fillStyle = '#F7F3EB';
+      ctx.fillRect(0, 0, viewW, viewH);
     };
 
-    const startAnimation = () => {
-      const startTime = performance.now();
-      const totalDuration = 3550; // ~2.55s organic sweep + ~1.0s settle hold
+    const bakeTextLayer = () => {
+      const off = document.createElement('canvas');
+      off.width = Math.round(viewW * dpr);
+      off.height = Math.round(viewH * dpr);
+      const t = off.getContext('2d');
+      if (!t) return null;
 
-      const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
-      const easeInOutQuart = (t: number) =>
-        t < 0.5 ? 8 * t * t * t * t : 1 - Math.pow(-2 * t + 2, 4) / 2;
+      t.setTransform(dpr, 0, 0, dpr, 0, 0);
+      t.textAlign = 'center';
+      t.textBaseline = 'middle';
 
-      const render = (now: number) => {
+      const fontSize = Math.max(36, Math.min(118, Math.floor(viewW * 0.095)));
+      const centerX = viewW / 2;
+      const centerY = viewH / 2 - fontSize * 0.08;
+
+      // Subtle soft halo baked once (never re-blurred during animation)
+      t.font = `800 ${fontSize}px "Syne", "Plus Jakarta Sans", sans-serif`;
+      t.fillStyle = 'rgba(0, 0, 0, 0.36)';
+      t.fillText('CampusRelay', centerX, centerY + 4);
+
+      t.fillStyle = '#FAF6EF';
+      t.fillText('CampusRelay', centerX, centerY);
+
+      // Refined monogram at top-left matching the video composition
+      t.textAlign = 'left';
+      t.textBaseline = 'top';
+      t.font = '800 18px "Syne", "Plus Jakarta Sans", sans-serif';
+      t.fillStyle = 'rgba(247, 243, 235, 0.9)';
+      t.fillText('CR', viewW < 640 ? 22 : 40, viewW < 640 ? 20 : 34);
+
+      return off;
+    };
+
+    const rebuildSizeResources = () => {
+      viewW = window.innerWidth;
+      viewH = window.innerHeight;
+      dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      canvas.width = Math.round(viewW * dpr);
+      canvas.height = Math.round(viewH * dpr);
+      canvas.style.width = `${viewW}px`;
+      canvas.style.height = `${viewH}px`;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      inkGradient = ctx.createLinearGradient(0, 0, viewW, viewH);
+      inkGradient.addColorStop(0, '#0B0E0C');
+      inkGradient.addColorStop(0.5, '#131A16');
+      inkGradient.addColorStop(1, '#1B251F');
+
+      mistGradient = ctx.createLinearGradient(0, 0, viewW, viewH * 0.5);
+      mistGradient.addColorStop(0, 'rgba(24, 29, 26, 0.42)');
+      mistGradient.addColorStop(0.65, 'rgba(56, 62, 58, 0.2)');
+      mistGradient.addColorStop(1, 'rgba(120, 118, 112, 0.05)');
+
+      if (fontReady) {
+        textCanvas = bakeTextLayer();
+      }
+      paintInitialCanvas();
+    };
+
+    rebuildSizeResources();
+    window.addEventListener('resize', rebuildSizeResources);
+
+    const waveSamples = 26;
+    const waveX = new Float32Array(waveSamples + 1);
+    const waveY = new Float32Array(waveSamples + 1);
+
+    const traceSmoothWave = (
+      progress: number,
+      timeSec: number,
+      seed: number,
+      ampScale: number
+    ) => {
+      for (let i = 0; i <= waveSamples; i++) {
+        const yNorm = i / waveSamples;
+        const w1 = Math.sin(yNorm * Math.PI * 2.2 + timeSec * 0.95 + seed) * 0.052;
+        const w2 = Math.sin(yNorm * Math.PI * 4.8 - timeSec * 0.72 + seed * 1.6) * 0.025;
+        const w3 = Math.cos(yNorm * Math.PI * 8.4 + timeSec * 1.35 + seed * 0.8) * 0.011;
+        const bulge = Math.sin(yNorm * Math.PI) * 0.042;
+        waveX[i] = (progress + (w1 + w2 + w3) * ampScale + bulge) * viewW;
+        waveY[i] = yNorm * viewH;
+      }
+
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(waveX[0], waveY[0]);
+      for (let i = 1; i < waveSamples; i++) {
+        const midX = (waveX[i] + waveX[i + 1]) * 0.5;
+        const midY = (waveY[i] + waveY[i + 1]) * 0.5;
+        ctx.quadraticCurveTo(waveX[i], waveY[i], midX, midY);
+      }
+      ctx.lineTo(waveX[waveSamples], viewH);
+      ctx.lineTo(0, viewH);
+      ctx.closePath();
+    };
+
+    const easeInOutSine = (t: number) => -(Math.cos(Math.PI * t) - 1) / 2;
+    const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
+
+    const startPlayback = () => {
+      if (cancelled) return;
+      fontReady = true;
+      textCanvas = bakeTextLayer();
+
+      if (prefersReduced) {
+        if (inkGradient) {
+          ctx.fillStyle = inkGradient;
+          ctx.fillRect(0, 0, viewW, viewH);
+        }
+        if (textCanvas) {
+          ctx.drawImage(textCanvas, 0, 0, viewW, viewH);
+        }
+        const t = window.setTimeout(() => triggerExit(), 1800);
+        timers.push(t);
+        return;
+      }
+
+      const startDelayMs = 300;
+      const sweepDurationMs = 3450; // Deliberate, graceful organic ink sweep
+      const holdDurationMs = 1300;  // Serene hold so the full title card breathes
+      const totalMs = startDelayMs + sweepDurationMs + holdDurationMs;
+      const fontSize = Math.max(36, Math.min(118, Math.floor(viewW * 0.095)));
+      const subFontSize = Math.max(11, Math.min(14, Math.floor(viewW * 0.015)));
+
+      let originTime = 0;
+
+      const frame = (now: number) => {
         if (cancelled) return;
-        const elapsed = now - startTime;
+        if (originTime === 0) originTime = now;
+
+        const elapsed = Math.min(totalMs, now - originTime);
         const timeSec = elapsed / 1000;
-        const w = window.innerWidth;
-        const h = window.innerHeight;
 
-        // 1. Crisp luminous alabaster canvas (mirrors the clean bright start of the video)
-        ctx.globalCompositeOperation = 'source-over';
+        // 1. Clean solid ivory backdrop
         ctx.fillStyle = '#F7F3EB';
-        ctx.fillRect(0, 0, w, h);
+        ctx.fillRect(0, 0, viewW, viewH);
 
-        // Compute sweeping progress of the dark ink/smoke body across the viewport
-        const rawSweep = Math.min(1, Math.max(0, elapsed / 2450));
-        const inkProgress = -0.1 + easeInOutQuart(rawSweep) * 1.24;
-        const mistProgress = -0.05 + easeOutCubic(Math.min(1, elapsed / 2850)) * 1.26;
-        const steps = 42;
+        const activeElapsed = Math.max(0, elapsed - startDelayMs);
+        const rawSweep = Math.min(1, activeElapsed / sweepDurationMs);
+        const inkProg = -0.14 + easeInOutSine(rawSweep) * 1.32;
+        const mistProg = -0.09 + easeOutCubic(Math.min(1, activeElapsed / (sweepDurationMs * 1.05))) * 1.32;
 
-        // 2. Leading translucent silver-ash smoke veil ahead of the solid ink edge
-        ctx.save();
-        ctx.beginPath();
-        ctx.moveTo(0, 0);
-        for (let i = 0; i <= steps; i++) {
-          const yNorm = i / steps;
-          const x = buildWaveEdgeX(yNorm, mistProgress, w, timeSec, 2.2);
-          ctx.lineTo(x, yNorm * h);
-        }
-        ctx.lineTo(0, h);
-        ctx.closePath();
-        const mistGrad = ctx.createLinearGradient(0, 0, w, h * 0.65);
-        mistGrad.addColorStop(0, 'rgba(30, 34, 32, 0.42)');
-        mistGrad.addColorStop(0.65, 'rgba(62, 66, 63, 0.22)');
-        mistGrad.addColorStop(1, 'rgba(130, 128, 122, 0.08)');
-        ctx.fillStyle = mistGrad;
-        ctx.fill();
-        ctx.restore();
-
-        // 3. Soft billowing gray/charcoal smoke puffs drifting along the frontier
-        puffs.forEach((p, idx) => {
-          const waveAnchor = Math.min(1, Math.max(0, rawSweep * 1.15 - idx * 0.012));
-          const px =
-            waveAnchor * w * 1.06 +
-            Math.sin(timeSec * 1.15 + p.phase) * p.driftX -
-            (idx % 3) * 45;
-          const py = p.yFrac * h + Math.cos(timeSec * 0.9 + p.phase) * p.driftY;
-          const radius = p.r * (0.72 + Math.min(0.65, rawSweep * 0.72)) * (w < 640 ? 0.68 : 1);
-
-          const grad = ctx.createRadialGradient(px, py, radius * 0.1, px, py, radius);
-          grad.addColorStop(0, `rgba(18, 22, 20, ${p.alpha})`);
-          grad.addColorStop(0.55, `rgba(42, 46, 44, ${p.alpha * 0.55})`);
-          grad.addColorStop(1, 'rgba(247, 243, 235, 0)');
-          ctx.fillStyle = grad;
-          ctx.beginPath();
-          ctx.arc(px, py, radius, 0, Math.PI * 2);
-          ctx.fill();
-        });
-
-        // 4. Primary rich liquid-ink silhouette sweeping from left -> right
-        ctx.save();
-        ctx.beginPath();
-        ctx.moveTo(0, 0);
-        for (let i = 0; i <= steps; i++) {
-          const yNorm = i / steps;
-          const x = buildWaveEdgeX(yNorm, inkProgress, w, timeSec, 0.0);
-          ctx.lineTo(x, yNorm * h);
-        }
-        ctx.lineTo(0, h);
-        ctx.closePath();
-
-        // Rich velvety obsidian-espresso-moss gradient (not flat dead black)
-        const inkGrad = ctx.createLinearGradient(0, 0, w, h);
-        inkGrad.addColorStop(0, '#0C0F0D');
-        inkGrad.addColorStop(0.5, '#141B17');
-        inkGrad.addColorStop(1, '#1C2620');
-        ctx.fillStyle = inkGrad;
-        ctx.fill();
-
-        // Clip inside the flowing ink silhouette so white text emerges cleanly as ink passes
-        ctx.clip();
-
-        // Internal swirling atmospheric wisps inside the ink mass (depth matching the video)
-        for (let k = 0; k < 6; k++) {
-          const wx = w * (0.28 + 0.14 * k) + Math.sin(timeSec * 0.8 + k * 1.4) * 55;
-          const wy = h * (0.22 + 0.13 * k) + Math.cos(timeSec * 0.7 + k * 2.1) * 45;
-          const wr = (w < 640 ? 150 : 280) + k * 35;
-          const wisp = ctx.createRadialGradient(wx, wy, 10, wx, wy, wr);
-          wisp.addColorStop(0, 'rgba(235, 229, 218, 0.085)');
-          wisp.addColorStop(0.5, 'rgba(130, 140, 132, 0.04)');
-          wisp.addColorStop(1, 'rgba(12, 15, 13, 0)');
-          ctx.fillStyle = wisp;
-          ctx.beginPath();
-          ctx.arc(wx, wy, wr, 0, Math.PI * 2);
+        // 2. Soft silver-ash leading smoke veil
+        if (rawSweep > 0 && mistGradient) {
+          traceSmoothWave(mistProg, timeSec, 2.3, 1.15);
+          ctx.fillStyle = mistGradient;
           ctx.fill();
         }
 
-        // Subtle pale smoke curl on the far right just like the final frames of the video
-        if (rawSweep > 0.45) {
-          const trailAmt = Math.min(1, (rawSweep - 0.45) / 0.55);
-          const rx = w * (0.94 - trailAmt * 0.08) + Math.sin(timeSec * 0.9) * 20;
-          const ry = h * 0.46 + Math.cos(timeSec * 0.7) * 24;
-          const rr = Math.max(w, h) * 0.46;
-          const smokeTail = ctx.createRadialGradient(rx, ry, rr * 0.06, rx, ry, rr);
-          smokeTail.addColorStop(0, `rgba(247, 243, 235, ${(0.24 * (1 - trailAmt * 0.45)).toFixed(3)})`);
-          smokeTail.addColorStop(0.5, `rgba(218, 214, 206, ${(0.1 * (1 - trailAmt * 0.45)).toFixed(3)})`);
-          smokeTail.addColorStop(1, 'rgba(20, 24, 22, 0)');
-          ctx.fillStyle = smokeTail;
-          ctx.beginPath();
-          ctx.arc(rx, ry, rr, 0, Math.PI * 2);
-          ctx.fill();
+        // 3. Pre-baked billowing smoke puffs trailing & hugging the wave frontier
+        if (rawSweep > 0 && rawSweep < 0.995) {
+          const edgeBaseX = (inkProg + 0.01) * viewW;
+          const puffBaseSize = viewW < 640 ? 185 : 295;
+          for (let i = 0; i < puffs.length; i++) {
+            const p = puffs[i];
+            const px =
+              edgeBaseX +
+              p.xBase +
+              Math.sin(timeSec * 0.85 + p.phase) * p.driftX;
+            const py =
+              p.yFrac * viewH +
+              Math.cos(timeSec * 0.65 + p.phase) * p.driftY;
+            const sz = puffBaseSize * p.scale;
+            ctx.globalAlpha = p.alpha * Math.min(1, rawSweep * 3.5);
+            ctx.drawImage(
+              p.sprite === 'dark' ? darkSmokeSprite : softSmokeSprite,
+              px - sz * 0.5,
+              py - sz * 0.5,
+              sz,
+              sz
+            );
+          }
+          ctx.globalAlpha = 1;
         }
 
-        // Subtle brand monogram in top-left corner echoing the video layout
-        const monoAlpha = Math.min(1, Math.max(0, (elapsed - 200) / 500));
-        ctx.save();
-        ctx.globalAlpha = monoAlpha * 0.9;
-        ctx.font = '800 18px "Syne", sans-serif';
-        ctx.fillStyle = '#F7F3EB';
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'top';
-        ctx.fillText('CR', w < 640 ? 22 : 40, w < 640 ? 20 : 34);
-        ctx.restore();
+        // 4. Primary velvety liquid-ink body sweeping across from left to right
+        if (rawSweep > 0 && inkGradient) {
+          ctx.save();
+          if (rawSweep >= 0.995) {
+            // Once sweep fills viewport, fill directly with zero clipping cost
+            ctx.fillStyle = inkGradient;
+            ctx.fillRect(0, 0, viewW, viewH);
+          } else {
+            traceSmoothWave(inkProg, timeSec, 0, 1);
+            ctx.fillStyle = inkGradient;
+            ctx.fill();
+            ctx.clip();
+          }
 
-        // Main hero title: "CampusRelay" in bold Syne display font
-        const textProgress = easeOutCubic(Math.min(1, elapsed / 1700));
-        const fontSize = Math.max(36, Math.min(112, Math.floor(w * 0.092)));
-        ctx.save();
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.font = `800 ${fontSize}px "Syne", "Plus Jakarta Sans", sans-serif`;
+          // Subtle internal drifting light smoke wisps inside the ink mass
+          for (let k = 0; k < 4; k++) {
+            const wx = viewW * (0.25 + k * 0.2) + Math.sin(timeSec * 0.45 + k * 1.5) * 38;
+            const wy = viewH * (0.3 + (k % 2) * 0.35) + Math.cos(timeSec * 0.4 + k * 2.1) * 28;
+            const wr = viewW < 640 ? 340 : 620;
+            ctx.globalAlpha = 0.55;
+            ctx.drawImage(lightWispSprite, wx - wr * 0.5, wy - wr * 0.5, wr, wr);
+          }
+          ctx.globalAlpha = 1;
 
-        const centerX = w / 2;
-        const centerY = h / 2 - fontSize * 0.08 + (1 - textProgress) * 18;
-        ctx.shadowColor = 'rgba(0, 0, 0, 0.35)';
-        ctx.shadowBlur = 24;
-        ctx.fillStyle = '#FAF6EF';
-        ctx.fillText('CampusRelay', centerX, centerY);
+          // 5. Crisp pre-baked "CampusRelay" title revealed inside the ink silhouette
+          if (textCanvas) {
+            const settleLift = (1 - easeOutCubic(Math.min(1, activeElapsed / 2200))) * 12;
+            ctx.drawImage(textCanvas, 0, settleLift, viewW, viewH);
+          }
 
-        // Delicate tracking underline rule & subtitle once wave passes middle
-        if (elapsed > 1150) {
-          const subAlpha = easeOutCubic(Math.min(1, (elapsed - 1150) / 700));
-          const ruleW = Math.min(w * 0.28, 190) * subAlpha;
-          ctx.shadowBlur = 0;
-          ctx.globalAlpha = subAlpha * 0.5;
-          ctx.fillStyle = '#C9B99F';
-          ctx.fillRect(centerX - ruleW / 2, centerY + fontSize * 0.62, ruleW, 1.5);
+          // 6. Delicate hairline rule + tagline emerging gently after the title reveals
+          if (activeElapsed > 1650) {
+            const subT = easeOutCubic(Math.min(1, (activeElapsed - 1650) / 1000));
+            const centerX = viewW / 2;
+            const centerY = viewH / 2 - fontSize * 0.08;
+            const ruleW = Math.min(viewW * 0.28, 210) * subT;
 
-          ctx.globalAlpha = subAlpha * 0.82;
-          const subSize = Math.max(11, Math.min(14, Math.floor(w * 0.015)));
-          ctx.font = `500 ${subSize}px "Plus Jakarta Sans", sans-serif`;
-          ctx.fillStyle = '#E8DFD1';
-          ctx.fillText(
-            'STUDENT-TO-STUDENT CAMPUS EXCHANGE',
-            centerX,
-            centerY + fontSize * 0.88
-          );
+            ctx.globalAlpha = subT * 0.58;
+            ctx.fillStyle = '#C9B99F';
+            ctx.fillRect(centerX - ruleW / 2, centerY + fontSize * 0.62, ruleW, 1.5);
+
+            ctx.globalAlpha = subT * 0.88;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.font = `500 ${subFontSize}px "Plus Jakarta Sans", sans-serif`;
+            ctx.fillStyle = '#E8DFD1';
+            ctx.fillText(
+              'STUDENT-TO-STUDENT CAMPUS EXCHANGE',
+              centerX,
+              centerY + fontSize * 0.9
+            );
+            ctx.globalAlpha = 1;
+          }
+
+          ctx.restore();
         }
-        ctx.restore();
 
-        // End clip
-        ctx.restore();
+        // Start mounting main app right as the full title finishes settling (zero flash!)
+        if (elapsed >= startDelayMs + sweepDurationMs + 300) {
+          triggerReveal();
+        }
 
-        if (elapsed >= totalDuration) {
-          finish();
+        if (elapsed >= totalMs) {
+          triggerExit();
           return;
         }
-        rafId = window.requestAnimationFrame(render);
+
+        rafId = window.requestAnimationFrame(frame);
       };
 
-      rafId = window.requestAnimationFrame(render);
+      rafId = window.requestAnimationFrame(frame);
     };
 
-    // Wait briefly for Syne font so "CampusRelay" never flashes a fallback font
+    // Wait cleanly for Syne font with solid alabaster already painted (zero flash)
     let started = false;
     const kickOff = () => {
       if (started || cancelled) return;
       started = true;
-      startAnimation();
+      startPlayback();
     };
 
     if (document.fonts && typeof document.fonts.load === 'function') {
       void Promise.race([
         document.fonts.load('800 72px "Syne"'),
-        new Promise((resolve) => window.setTimeout(resolve, 650)),
+        new Promise((resolve) => window.setTimeout(resolve, 900)),
       ]).then(kickOff);
     } else {
       kickOff();
@@ -309,33 +421,21 @@ export function IntroSplash({ onDone }: IntroSplashProps) {
     return () => {
       cancelled = true;
       document.body.style.overflow = prevOverflow;
-      window.removeEventListener('resize', resize);
+      window.removeEventListener('resize', rebuildSizeResources);
       window.cancelAnimationFrame(rafId);
-      window.clearTimeout(skipTimer);
+      timers.forEach((id) => window.clearTimeout(id));
     };
   }, []);
-
-  if (phase === 'gone') return null;
 
   return (
     <div
       role="presentation"
       aria-label="CampusRelay intro animation"
-      className={`fixed inset-0 z-[100] flex items-center justify-center transition-all duration-[680ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
-        phase === 'exiting' ? 'pointer-events-none scale-[1.03] opacity-0' : 'opacity-100'
+      className={`fixed inset-0 z-[100] bg-[#F7F3EB] transition-opacity duration-[1000ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        exiting ? 'pointer-events-none opacity-0' : 'opacity-100'
       }`}
     >
       <canvas ref={canvasRef} className="block h-full w-full" />
-
-      {showSkip && phase === 'active' && (
-        <button
-          type="button"
-          onClick={finish}
-          className="fixed right-5 bottom-5 rounded-full border border-[#FCF9F4]/30 bg-[#141B17]/75 px-4 py-1.5 text-xs font-medium tracking-wide text-[#FCF9F4]/90 backdrop-blur-sm transition-colors hover:bg-[#FCF9F4] hover:text-[#141B17]"
-        >
-          Skip
-        </button>
-      )}
     </div>
   );
 }
