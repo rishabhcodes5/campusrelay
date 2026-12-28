@@ -154,9 +154,11 @@ export function IntroSplash({ onReveal, onDone }: IntroSplashProps) {
 
     const getViewportSize = () => {
       const vv = window.visualViewport;
+      const docW = document.documentElement.clientWidth || window.innerWidth;
+      const docH = document.documentElement.clientHeight || window.innerHeight;
       return {
-        w: Math.round(vv ? vv.width : window.innerWidth),
-        h: Math.round(vv ? vv.height : window.innerHeight),
+        w: Math.round(vv ? Math.min(vv.width, docW || vv.width) : docW),
+        h: Math.round(vv ? vv.height : docH),
       };
     };
 
@@ -169,10 +171,33 @@ export function IntroSplash({ onReveal, onDone }: IntroSplashProps) {
       return Math.min(raw, 1.5);
     };
 
-    const getTitleFontSize = (w: number) => {
-      if (w < 420) return Math.max(32, Math.floor(w * 0.112));
-      if (w < 640) return Math.max(38, Math.floor(w * 0.108));
-      return Math.max(48, Math.min(118, Math.floor(w * 0.095)));
+    const TITLE_TEXT = 'CampusRelay';
+    const SUBTITLE_TEXT = 'STUDENT-TO-STUDENT CAMPUS EXCHANGE';
+
+    // Measure actual glyph width with the loaded font so Syne never clips on any phone width
+    const fitFontSizeToWidth = (
+      measureCtx: CanvasRenderingContext2D,
+      text: string,
+      weight: number,
+      family: string,
+      maxWidth: number,
+      idealSize: number,
+      minSize: number
+    ) => {
+      let size = idealSize;
+      measureCtx.font = `${weight} ${size}px ${family}`;
+      let measured = measureCtx.measureText(text).width;
+      if (measured > maxWidth && measured > 0) {
+        size = Math.max(minSize, Math.floor(size * (maxWidth / measured)));
+        measureCtx.font = `${weight} ${size}px ${family}`;
+        measured = measureCtx.measureText(text).width;
+        while (measured > maxWidth && size > minSize) {
+          size -= 1;
+          measureCtx.font = `${weight} ${size}px ${family}`;
+          measured = measureCtx.measureText(text).width;
+        }
+      }
+      return { size, width: measured };
     };
 
     let { w: viewW, h: viewH } = getViewportSize();
@@ -181,10 +206,51 @@ export function IntroSplash({ onReveal, onDone }: IntroSplashProps) {
     let mistGradient: CanvasGradient | null = null;
     let textCanvas: HTMLCanvasElement | null = null;
     let fontReady = false;
+    let fittedTitleSize = 48;
+    let fittedTitleWidth = 260;
+    let fittedSubSize = 11;
 
     const paintInitialCanvas = () => {
       ctx.fillStyle = '#F7F3EB';
       ctx.fillRect(0, 0, viewW, viewH);
+    };
+
+    const computeTypography = (measureCtx: CanvasRenderingContext2D) => {
+      const isNarrow = viewW < 640;
+      const sidePadding = isNarrow ? Math.max(20, Math.round(viewW * 0.08)) : Math.round(viewW * 0.09);
+      const maxTitleWidth = Math.max(160, viewW - sidePadding * 2);
+      const idealTitleSize = isNarrow
+        ? Math.min(72, Math.max(30, Math.floor(viewW * 0.11)))
+        : Math.max(48, Math.min(118, Math.floor(viewW * 0.095)));
+
+      const titleFit = fitFontSizeToWidth(
+        measureCtx,
+        TITLE_TEXT,
+        800,
+        '"Syne", "Plus Jakarta Sans", sans-serif',
+        maxTitleWidth,
+        idealTitleSize,
+        18
+      );
+
+      const maxSubWidth = Math.max(160, viewW - sidePadding * 2);
+      const idealSubSize = isNarrow
+        ? Math.max(10, Math.min(12.5, viewW * 0.029))
+        : Math.max(11, Math.min(14, Math.floor(viewW * 0.014)));
+
+      const subFit = fitFontSizeToWidth(
+        measureCtx,
+        SUBTITLE_TEXT,
+        500,
+        '"Plus Jakarta Sans", sans-serif',
+        maxSubWidth,
+        idealSubSize,
+        8.5
+      );
+
+      fittedTitleSize = titleFit.size;
+      fittedTitleWidth = titleFit.width;
+      fittedSubSize = subFit.size;
     };
 
     const bakeTextLayer = () => {
@@ -195,25 +261,26 @@ export function IntroSplash({ onReveal, onDone }: IntroSplashProps) {
       if (!t) return null;
 
       t.setTransform(dpr, 0, 0, dpr, 0, 0);
+      computeTypography(t);
+
       t.textAlign = 'center';
       t.textBaseline = 'middle';
 
-      const fontSize = getTitleFontSize(viewW);
       const centerX = viewW / 2;
-      const centerY = viewH / 2 - fontSize * 0.12;
+      const centerY = viewH / 2 - fittedTitleSize * 0.14;
 
       // Subtle soft halo baked once (never re-blurred during animation)
-      t.font = `800 ${fontSize}px "Syne", "Plus Jakarta Sans", sans-serif`;
+      t.font = `800 ${fittedTitleSize}px "Syne", "Plus Jakarta Sans", sans-serif`;
       t.fillStyle = 'rgba(0, 0, 0, 0.36)';
-      t.fillText('CampusRelay', centerX, centerY + 3);
+      t.fillText(TITLE_TEXT, centerX, centerY + 3);
 
       t.fillStyle = '#FAF6EF';
-      t.fillText('CampusRelay', centerX, centerY);
+      t.fillText(TITLE_TEXT, centerX, centerY);
 
       // Refined monogram at top-left respecting phone safe padding
       t.textAlign = 'left';
       t.textBaseline = 'top';
-      t.font = `800 ${viewW < 640 ? 16 : 18}px "Syne", "Plus Jakarta Sans", sans-serif`;
+      t.font = `800 ${viewW < 640 ? 15 : 18}px "Syne", "Plus Jakarta Sans", sans-serif`;
       t.fillStyle = 'rgba(247, 243, 235, 0.9)';
       t.fillText('CR', viewW < 640 ? 20 : 40, viewW < 640 ? 18 : 34);
 
@@ -247,13 +314,17 @@ export function IntroSplash({ onReveal, onDone }: IntroSplashProps) {
 
       if (fontReady) {
         textCanvas = bakeTextLayer();
+      } else {
+        computeTypography(ctx);
       }
       paintInitialCanvas();
     };
 
     rebuildSizeResources(true);
     const onResize = () => rebuildSizeResources(false);
+    const onOrientationChange = () => window.setTimeout(() => rebuildSizeResources(true), 120);
     window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onOrientationChange);
 
     const waveSamples = isMobileInit ? 16 : 26;
     const waveX = new Float32Array(waveSamples + 1);
@@ -313,10 +384,6 @@ export function IntroSplash({ onReveal, onDone }: IntroSplashProps) {
       const sweepDurationMs = isMobileInit ? 2950 : 3450; // Silky & poised pacing tuned per screen size
       const holdDurationMs = isMobileInit ? 1000 : 1250;
       const totalMs = startDelayMs + sweepDurationMs + holdDurationMs;
-      const fontSize = getTitleFontSize(viewW);
-      const subFontSize = isMobileInit
-        ? Math.max(9.5, Math.min(11.5, viewW * 0.026))
-        : Math.max(11, Math.min(14, Math.floor(viewW * 0.015)));
 
       let originTime = 0;
 
@@ -399,26 +466,27 @@ export function IntroSplash({ onReveal, onDone }: IntroSplashProps) {
             ctx.drawImage(textCanvas, 0, settleLift, viewW, viewH);
           }
 
-          // 6. Delicate hairline rule + tagline emerging gently after the title reveals
+          // 6. Delicate hairline rule + tagline scaled cleanly to match fitted title width
           if (activeElapsed > (isMobileInit ? 1350 : 1650)) {
             const subT = easeOutCubic(Math.min(1, (activeElapsed - (isMobileInit ? 1350 : 1650)) / 950));
             const centerX = viewW / 2;
-            const centerY = viewH / 2 - fontSize * 0.12;
-            const ruleW = Math.min(viewW * (isMobileInit ? 0.44 : 0.28), 210) * subT;
+            const centerY = viewH / 2 - fittedTitleSize * 0.14;
+            const ruleTargetW = Math.min(fittedTitleWidth * 0.48, 210);
+            const ruleW = ruleTargetW * subT;
 
             ctx.globalAlpha = subT * 0.58;
             ctx.fillStyle = '#C9B99F';
-            ctx.fillRect(centerX - ruleW / 2, centerY + fontSize * 0.72, ruleW, 1.25);
+            ctx.fillRect(centerX - ruleW / 2, centerY + fittedTitleSize * 0.72 + 4, ruleW, 1.25);
 
             ctx.globalAlpha = subT * 0.88;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.font = `500 ${subFontSize}px "Plus Jakarta Sans", sans-serif`;
+            ctx.font = `500 ${fittedSubSize}px "Plus Jakarta Sans", sans-serif`;
             ctx.fillStyle = '#E8DFD1';
             ctx.fillText(
-              'STUDENT-TO-STUDENT CAMPUS EXCHANGE',
+              SUBTITLE_TEXT,
               centerX,
-              centerY + fontSize * (isMobileInit ? 1.15 : 1.0)
+              centerY + fittedTitleSize * 0.72 + Math.max(20, fittedSubSize * 1.9)
             );
             ctx.globalAlpha = 1;
           }
@@ -451,9 +519,15 @@ export function IntroSplash({ onReveal, onDone }: IntroSplashProps) {
     };
 
     if (document.fonts && typeof document.fonts.load === 'function') {
+      const syneLoad = document.fonts.load('800 72px "Syne"');
+      // If Syne finishes loading slightly after timeout on slow mobile data, re-measure & re-bake immediately
+      void syneLoad.then(() => {
+        if (cancelled || !fontReady) return;
+        textCanvas = bakeTextLayer();
+      });
       void Promise.race([
-        document.fonts.load('800 72px "Syne"'),
-        new Promise((resolve) => window.setTimeout(resolve, isMobileInit ? 700 : 900)),
+        syneLoad,
+        new Promise((resolve) => window.setTimeout(resolve, isMobileInit ? 750 : 900)),
       ]).then(kickOff);
     } else {
       kickOff();
@@ -463,6 +537,7 @@ export function IntroSplash({ onReveal, onDone }: IntroSplashProps) {
       cancelled = true;
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onOrientationChange);
       window.cancelAnimationFrame(rafId);
       timers.forEach((id) => window.clearTimeout(id));
     };
