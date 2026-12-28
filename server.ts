@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import express from 'express';
 import type { Request, Response } from 'express';
+import nodemailer from 'nodemailer';
 
 dotenv.config();
 
@@ -22,6 +23,137 @@ const SIGNING_SECRET =
 
 const STRIPE_SECRET_KEY = process.env.STRIPE_SECRET_KEY || '';
 const HAS_STRIPE = STRIPE_SECRET_KEY.startsWith('sk_');
+
+const OTP_SIGNING_SECRET =
+  process.env.OTP_SIGNING_SECRET && process.env.OTP_SIGNING_SECRET.length >= 16
+    ? process.env.OTP_SIGNING_SECRET
+    : crypto.randomBytes(32).toString('hex');
+
+const RESEND_API_KEY = (process.env.RESEND_API_KEY || '').trim();
+const SMTP_USER = (process.env.SMTP_USER || '').trim();
+const SMTP_PASS = (process.env.SMTP_PASS || '').trim();
+const SMTP_HOST = (process.env.SMTP_HOST || 'smtp.gmail.com').trim();
+const SMTP_PORT = Number(process.env.SMTP_PORT) || 465;
+const EMAIL_FROM = (
+  process.env.EMAIL_FROM ||
+  (SMTP_USER ? `CampusRelay <${SMTP_USER}>` : 'CampusRelay <onboarding@resend.dev>')
+).trim();
+
+function getEmailProvider(): 'resend' | 'smtp' | 'none' {
+  if (RESEND_API_KEY) return 'resend';
+  if (SMTP_USER && SMTP_PASS) return 'smtp';
+  return 'none';
+}
+
+const EMAIL_PATTERN = /^[a-zA-Z0-9._%+-]{1,64}@[a-zA-Z0-9.-]{1,120}\.[a-zA-Z]{2,24}$/;
+const OTP_TTL_MS = 10 * 60 * 1000;
+const OTP_COOLDOWN_MS = 45 * 1000;
+const OTP_RATE_WINDOW_MS = 15 * 60 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
+const OTP_MAX_SENDS_PER_EMAIL = 6;
+const OTP_MAX_SENDS_PER_IP = 12;
+
+interface OtpRecord {
+  email: string;
+  codeHash: string;
+  expiresAt: number;
+  lastSentAt: number;
+  attemptsLeft: number;
+}
+
+const otpStore = new Map<string, OtpRecord>();
+const emailSendHistory = new Map<string, number[]>();
+const ipSendHistory = new Map<string, number[]>();
+
+function hashOtp(email: string, code: string): string {
+  return crypto
+    .createHmac('sha256', OTP_SIGNING_SECRET)
+    .update(`${email}:${code}`)
+    .digest('hex');
+}
+
+function signVerificationToken(email: string, verifiedAt: number): string {
+  const payload = `${email}:${verifiedAt}`;
+  const sig = crypto.createHmac('sha256', OTP_SIGNING_SECRET).update(payload).digest('hex');
+  return Buffer.from(`${payload}:${sig}`, 'utf8').toString('base64url');
+}
+
+function pruneRateHistory(map: Map<string, number[]>, key: string, now: number): number[] {
+  const list = (map.get(key) || []).filter((ts) => now - ts < OTP_RATE_WINDOW_MS);
+  if (list.length === 0) {
+    map.delete(key);
+  } else {
+    map.set(key, list);
+  }
+  return list;
+}
+
+function pruneOtpStore(now: number): void {
+  if (otpStore.size <= 200) return;
+  for (const [k, rec] of otpStore.entries()) {
+    if (now > rec.expiresAt) otpStore.delete(k);
+  }
+}
+
+async function sendOtpEmail(recipientEmail: string, code: string): Promise<void> {
+  const provider = getEmailProvider();
+  const subject = `${code} is your CampusRelay verification code`;
+  const textBody = `Your CampusRelay email verification code is ${code}.\n\nThis code expires in 10 minutes. If you did not request this, you can safely ignore this email.`;
+  const htmlBody = [
+    '<div style="font-family: -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif; background:#F4EFE6; padding:32px 16px; color:#2B241E;">',
+    '<div style="max-width:460px; margin:0 auto; background:#FCF9F4; border:1px solid #DDD3C4; border-radius:16px; padding:28px;">',
+    '<p style="margin:0; font-size:11px; letter-spacing:0.14em; text-transform:uppercase; color:#8C6A43; font-weight:600;">CampusRelay</p>',
+    '<h1 style="margin:8px 0 12px; font-size:22px; color:#2B241E;">Verify your email address</h1>',
+    '<p style="margin:0 0 20px; font-size:14px; line-height:1.5; color:#65594E;">Enter this 6-digit code in the CampusRelay sign-up form to verify your email and finish creating your account:</p>',
+    `<div style="background:#F4EFE6; border:1px solid #C7B9A5; border-radius:12px; padding:16px; text-align:center; font-size:28px; font-weight:700; letter-spacing:0.35em; color:#2F4A3A; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;">${code}</div>`,
+    '<p style="margin:20px 0 0; font-size:12px; line-height:1.5; color:#86786A;">This code expires in 10 minutes. If you did not request this code, you can ignore this email.</p>',
+    '</div>',
+    '</div>',
+  ].join('');
+
+  if (provider === 'resend') {
+    const resp = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${RESEND_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: EMAIL_FROM,
+        to: [recipientEmail],
+        subject,
+        text: textBody,
+        html: htmlBody,
+      }),
+    });
+    if (!resp.ok) {
+      throw new Error(`Email provider rejected delivery (${resp.status}).`);
+    }
+    return;
+  }
+
+  if (provider === 'smtp') {
+    const transporter = nodemailer.createTransport({
+      host: SMTP_HOST,
+      port: SMTP_PORT,
+      secure: SMTP_PORT === 465,
+      auth: {
+        user: SMTP_USER,
+        pass: SMTP_PASS,
+      },
+    });
+    await transporter.sendMail({
+      from: EMAIL_FROM,
+      to: recipientEmail,
+      subject,
+      text: textBody,
+      html: htmlBody,
+    });
+    return;
+  }
+
+  throw new Error('EMAIL_PROVIDER_NOT_CONFIGURED');
+}
 
 // Authoritative server-side catalog prices in INR so client cannot tamper with store prices
 const STORE_PRICES: Record<string, number> = {
@@ -148,6 +280,135 @@ function calculateTotals(
 const app = express();
 app.disable('x-powered-by');
 app.use(express.json({ limit: '128kb' }));
+
+app.get('/api/auth/email-otp/status', (_req: Request, res: Response) => {
+  const provider = getEmailProvider();
+  res.json({
+    configured: provider !== 'none',
+    provider,
+  });
+});
+
+app.post('/api/auth/email-otp/send', async (req: Request, res: Response) => {
+  const now = Date.now();
+  pruneOtpStore(now);
+
+  const body = req.body as Record<string, unknown>;
+  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+  if (!email || email.length > 160 || /[\r\n]/.test(email) || !EMAIL_PATTERN.test(email)) {
+    res.status(400).json({ error: 'Please enter a valid email address.' });
+    return;
+  }
+
+  const provider = getEmailProvider();
+  if (provider === 'none') {
+    res.status(503).json({
+      configured: false,
+      error:
+        'Email OTP delivery is not configured yet. Add RESEND_API_KEY (or SMTP_USER and SMTP_PASS) in Settings → Secrets to send real verification codes.',
+    });
+    return;
+  }
+
+  const existing = otpStore.get(email);
+  if (existing && now - existing.lastSentAt < OTP_COOLDOWN_MS) {
+    const waitSeconds = Math.ceil((OTP_COOLDOWN_MS - (now - existing.lastSentAt)) / 1000);
+    res.status(429).json({
+      error: `Please wait ${waitSeconds}s before requesting another code.`,
+      cooldownSeconds: waitSeconds,
+    });
+    return;
+  }
+
+  const rawIp = req.headers['x-forwarded-for'];
+  const clientIp = (Array.isArray(rawIp) ? rawIp[0] : typeof rawIp === 'string' ? rawIp.split(',')[0] : req.ip) || 'unknown';
+  const emailHistory = pruneRateHistory(emailSendHistory, email, now);
+  const ipHistory = pruneRateHistory(ipSendHistory, clientIp.trim(), now);
+  if (emailHistory.length >= OTP_MAX_SENDS_PER_EMAIL || ipHistory.length >= OTP_MAX_SENDS_PER_IP) {
+    res.status(429).json({ error: 'Too many OTP requests. Please wait a few minutes and try again.' });
+    return;
+  }
+
+  const code = crypto.randomInt(100000, 1000000).toString();
+  try {
+    await sendOtpEmail(email, code);
+  } catch (err) {
+    console.error('OTP email delivery failed:', err instanceof Error ? err.message : 'Unknown error');
+    res.status(502).json({
+      error: 'Could not send the verification email right now. Please check your email settings and try again.',
+    });
+    return;
+  }
+
+  otpStore.set(email, {
+    email,
+    codeHash: hashOtp(email, code),
+    expiresAt: now + OTP_TTL_MS,
+    lastSentAt: now,
+    attemptsLeft: OTP_MAX_ATTEMPTS,
+  });
+  emailHistory.push(now);
+  emailSendHistory.set(email, emailHistory);
+  ipHistory.push(now);
+  ipSendHistory.set(clientIp.trim(), ipHistory);
+
+  res.json({
+    sent: true,
+    expiresInSeconds: Math.floor(OTP_TTL_MS / 1000),
+    cooldownSeconds: Math.floor(OTP_COOLDOWN_MS / 1000),
+  });
+});
+
+app.post('/api/auth/email-otp/verify', (req: Request, res: Response) => {
+  const now = Date.now();
+  const body = req.body as Record<string, unknown>;
+  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+  const code = typeof body.code === 'string' ? body.code.replace(/\D/g, '') : '';
+
+  if (!email || !EMAIL_PATTERN.test(email)) {
+    res.status(400).json({ error: 'Please enter a valid email address.' });
+    return;
+  }
+  if (code.length !== 6) {
+    res.status(400).json({ error: 'Please enter the 6-digit OTP sent to your email.' });
+    return;
+  }
+
+  const record = otpStore.get(email);
+  if (!record) {
+    res.status(400).json({ error: 'No active OTP found for this email. Click Send OTP first.' });
+    return;
+  }
+  if (now > record.expiresAt) {
+    otpStore.delete(email);
+    res.status(400).json({ error: 'That OTP has expired. Please click Send OTP to get a new one.' });
+    return;
+  }
+
+  const candidateHash = hashOtp(email, code);
+  const candBuf = Buffer.from(candidateHash, 'utf8');
+  const expBuf = Buffer.from(record.codeHash, 'utf8');
+  const matched = candBuf.length === expBuf.length && crypto.timingSafeEqual(candBuf, expBuf);
+
+  if (!matched) {
+    record.attemptsLeft -= 1;
+    if (record.attemptsLeft <= 0) {
+      otpStore.delete(email);
+      res.status(400).json({ error: 'Too many wrong attempts. Please click Send OTP to request a new code.' });
+      return;
+    }
+    res.status(400).json({
+      error: `Incorrect OTP. ${record.attemptsLeft} attempt${record.attemptsLeft === 1 ? '' : 's'} remaining.`,
+    });
+    return;
+  }
+
+  otpStore.delete(email);
+  res.json({
+    verified: true,
+    verificationToken: signVerificationToken(email, now),
+  });
+});
 
 app.get('/api/payments/status', (_req: Request, res: Response) => {
   res.json({

@@ -43,6 +43,7 @@ export const BLUEPRINT_LIMITS = {
   idPattern: /^[a-zA-Z0-9_-]+$/,
   maxId: 128,
   maxDisplayName: 80,
+  maxCollegeName: 120,
   maxTitle: 90,
   minTitle: 3,
   maxDescription: 1200,
@@ -139,6 +140,7 @@ export interface UserProfile {
   campusEmail: string;
   major: string;
   campusYear: string;
+  collegeName?: string;
   phone: string;
   dormAddress: string;
   createdAt?: unknown;

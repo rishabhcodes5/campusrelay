@@ -1,5 +1,5 @@
 import type { User } from 'firebase/auth';
-import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { db, parseFirestoreUserMessage } from './firebase';
 import { BLUEPRINT_LIMITS } from '../types/marketplace';
 import type { UserProfile } from '../types/marketplace';
@@ -99,21 +99,54 @@ export function buildDefaultDisplayName(user: User, preferredName?: string): str
 
 export async function syncUserProfileToFirestore(
   user: User,
-  options?: { preferredName?: string; preferredPhone?: string }
+  options?: {
+    preferredName?: string;
+    preferredPhone?: string;
+    major?: string;
+    campusYear?: string;
+    collegeName?: string;
+    updateIfExists?: boolean;
+  }
 ): Promise<ProfileSyncResult> {
   const userRef = doc(db, 'users', user.uid);
+  const cleanMajor = (options?.major || '').trim().slice(0, 80);
+  const cleanYear = (options?.campusYear || '').trim().slice(0, 32);
+  const cleanCollege = (options?.collegeName || '').trim().slice(0, BLUEPRINT_LIMITS.maxCollegeName);
+
   try {
     const snap = await getDoc(userRef);
     if (snap.exists()) {
-      return { profile: snap.data() as UserProfile };
+      const existing = snap.data() as UserProfile;
+      if (options?.updateIfExists) {
+        const nextName = buildDefaultDisplayName(user, options.preferredName || existing.displayName);
+        const updates: Partial<UserProfile> & { updatedAt: unknown } = {
+          displayName: nextName,
+          major: cleanMajor || existing.major || '',
+          campusYear: cleanYear || existing.campusYear || '',
+          collegeName: cleanCollege || existing.collegeName || '',
+          updatedAt: serverTimestamp(),
+        };
+        await updateDoc(userRef, updates);
+        return {
+          profile: {
+            ...existing,
+            displayName: nextName,
+            major: updates.major || '',
+            campusYear: updates.campusYear || '',
+            collegeName: updates.collegeName || '',
+          },
+        };
+      }
+      return { profile: existing };
     }
 
     const payload: UserProfile = {
       uid: user.uid,
       displayName: buildDefaultDisplayName(user, options?.preferredName),
       campusEmail: (user.email || '').slice(0, 160),
-      major: '',
-      campusYear: '',
+      major: cleanMajor,
+      campusYear: cleanYear,
+      collegeName: cleanCollege,
       phone: (options?.preferredPhone || user.phoneNumber || '').slice(0, BLUEPRINT_LIMITS.maxPhone),
       dormAddress: '',
     };

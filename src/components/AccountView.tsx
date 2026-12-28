@@ -90,6 +90,7 @@ export function AccountView({
   const [displayName, setDisplayName] = useState('');
   const [major, setMajor] = useState('');
   const [campusYear, setCampusYear] = useState('');
+  const [collegeName, setCollegeName] = useState('');
   const [phone, setPhone] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileNotice, setProfileNotice] = useState('');
@@ -98,6 +99,7 @@ export function AccountView({
     setDisplayName(profile?.displayName || user?.displayName || '');
     setMajor(profile?.major || '');
     setCampusYear(profile?.campusYear || '');
+    setCollegeName(profile?.collegeName || '');
     setPhone(profile?.phone || user?.phoneNumber || '');
   }, [profile, user]);
 
@@ -151,16 +153,25 @@ export function AccountView({
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
+    const cleanName = displayName.trim().slice(0, BLUEPRINT_LIMITS.maxDisplayName);
+    const cleanMajor = major.trim().slice(0, 80);
+    const cleanYear = campusYear.trim().slice(0, 32);
+    const cleanCollege = collegeName.trim().slice(0, BLUEPRINT_LIMITS.maxCollegeName);
+    if (!cleanName || !cleanMajor || !cleanYear || !cleanCollege) {
+      setProfileNotice('Please fill in Name, Department, Year, and College name.');
+      return;
+    }
     setSavingProfile(true);
     setProfileNotice('');
     const uid = user.uid;
     const campusEmail = (user.email || '').slice(0, 160);
     const payload: UserProfile = {
       uid,
-      displayName: displayName.trim().slice(0, BLUEPRINT_LIMITS.maxDisplayName) || 'Student',
+      displayName: cleanName,
       campusEmail,
-      major: major.trim().slice(0, 80),
-      campusYear: campusYear.trim().slice(0, 32),
+      major: cleanMajor,
+      campusYear: cleanYear,
+      collegeName: cleanCollege,
       phone: phone.trim().slice(0, BLUEPRINT_LIMITS.maxPhone),
       dormAddress: '',
     };
@@ -184,7 +195,7 @@ export function AccountView({
   };
 
   if (!user) {
-    return <LoginView onGoogleSignIn={onSignIn} />;
+    return <LoginView onGoogleSignIn={onSignIn} onProfileSaved={onProfileSaved} />;
   }
 
   const totalSpent = orders.reduce((sum, o) => sum + (o.total || 0), 0);
@@ -217,6 +228,7 @@ export function AccountView({
             </h1>
             <p className="mt-1 text-sm text-[#65594E]">
               {displayEmail}
+              {profile?.collegeName ? ` · ${profile.collegeName}` : ''}
               {profile?.major ? ` · ${profile.major}` : ''}
               {profile?.campusYear ? `, ${profile.campusYear}` : ''}
             </p>
@@ -730,11 +742,11 @@ export function AccountView({
       {tab === 'profile' && (
         <form key="profile" onSubmit={handleSaveProfile} className="animate-tab-panel editorial-card mt-6 max-w-2xl space-y-4 p-6 sm:p-8">
           <p className="text-xs leading-relaxed text-[#65594E]">
-            Your phone number and email are kept strictly private and never appear in chats or listings.
+            Your phone number and email are kept strictly private and never appear in chats or listings. Fields marked with <span className="text-[#8E352E]">*</span> are required.
           </p>
           <div>
             <label htmlFor="prof-name" className="text-xs font-semibold text-[#2B241E]">
-              Display name
+              Display name <span className="text-[#8E352E]">*</span>
             </label>
             <input
               id="prof-name"
@@ -748,23 +760,25 @@ export function AccountView({
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label htmlFor="prof-major" className="text-xs font-semibold text-[#2B241E]">
-                Course / Branch
+                Department / Branch <span className="text-[#8E352E]">*</span>
               </label>
               <input
                 id="prof-major"
+                required
                 maxLength={80}
                 value={major}
                 onChange={(e) => setMajor(e.target.value)}
-                placeholder="B.Tech CSE"
+                placeholder="Computer Science"
                 className="mt-1.5 w-full rounded-xl border border-[#DDD3C4] bg-[#F4EFE6]/70 px-4 py-2.5 text-sm text-[#2B241E]"
               />
             </div>
             <div>
               <label htmlFor="prof-year" className="text-xs font-semibold text-[#2B241E]">
-                Year
+                Year <span className="text-[#8E352E]">*</span>
               </label>
               <input
                 id="prof-year"
+                required
                 maxLength={32}
                 value={campusYear}
                 onChange={(e) => setCampusYear(e.target.value)}
@@ -774,8 +788,22 @@ export function AccountView({
             </div>
           </div>
           <div>
+            <label htmlFor="prof-college" className="text-xs font-semibold text-[#2B241E]">
+              College name <span className="text-[#8E352E]">*</span>
+            </label>
+            <input
+              id="prof-college"
+              required
+              maxLength={BLUEPRINT_LIMITS.maxCollegeName}
+              value={collegeName}
+              onChange={(e) => setCollegeName(e.target.value)}
+              placeholder="Your college or university"
+              className="mt-1.5 w-full rounded-xl border border-[#DDD3C4] bg-[#F4EFE6]/70 px-4 py-2.5 text-sm text-[#2B241E]"
+            />
+          </div>
+          <div>
             <label htmlFor="prof-phone" className="text-xs font-semibold text-[#2B241E]">
-              Phone (private — never shown in chat)
+              Phone <span className="font-normal text-[#86786A]">(optional · private, never shown in chat)</span>
             </label>
             <input
               id="prof-phone"

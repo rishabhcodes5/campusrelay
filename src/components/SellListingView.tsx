@@ -290,6 +290,7 @@ export function SellListingView({
                 </label>
                 <select
                   id="sell-condition"
+                  required
                   value={condition}
                   onChange={(e) => setCondition(e.target.value as ItemCondition)}
                   className="mt-1.5 w-full rounded-xl border border-[#DDD3C4] bg-[#F4EFE6]/70 px-3.5 py-2.5 text-sm text-[#2B241E]"

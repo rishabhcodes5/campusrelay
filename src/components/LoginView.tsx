@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowRight,
   Bell,
@@ -23,10 +23,21 @@ import {
   syncUserProfileToFirestore,
 } from '../lib/authHelpers';
 import { BLUEPRINT_LIMITS } from '../types/marketplace';
+import type { UserProfile } from '../types/marketplace';
 import { RippleButton } from './MotionPrimitives';
 
 type AuthMethod = 'email' | 'google';
 type EmailMode = 'signin' | 'signup';
+
+const YEAR_OPTIONS = [
+  '1st Year',
+  '2nd Year',
+  '3rd Year',
+  '4th Year',
+  '5th Year',
+  'Postgraduate',
+  'PhD / Other',
+];
 
 function GoogleGlyph() {
   return (
@@ -54,6 +65,7 @@ function GoogleGlyph() {
 interface LoginViewProps {
   onGoogleSignIn?: () => Promise<void>;
   onAuthSuccess?: (message: string) => void;
+  onProfileSaved?: (profile: UserProfile) => void;
   title?: string;
   subtitle?: string;
   compact?: boolean;
@@ -61,6 +73,7 @@ interface LoginViewProps {
 
 export function LoginView({
   onAuthSuccess,
+  onProfileSaved,
   title = 'Sign in to CampusRelay',
   subtitle = 'Buy with confidence, manage your listings, and coordinate campus handovers privately.',
   compact = false,
@@ -68,19 +81,49 @@ export function LoginView({
   const [method, setMethod] = useState<AuthMethod>('google');
   const [emailMode, setEmailMode] = useState<EmailMode>('signin');
 
-  // Email fields
+  // Sign-up & Email fields
   const [fullName, setFullName] = useState('');
+  const [department, setDepartment] = useState('');
+  const [campusYear, setCampusYear] = useState('');
+  const [collegeName, setCollegeName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+
+  // Email OTP verification state (signup)
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpCode, setOtpCode] = useState('');
+  const [resendCooldown, setResendCooldown] = useState(0);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [providerDisabled, setProviderDisabled] = useState(false);
   const [notice, setNotice] = useState('');
 
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = window.setTimeout(() => {
+      setResendCooldown((prev) => Math.max(0, prev - 1));
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [resendCooldown]);
+
+  const resetOtpStep = () => {
+    setOtpSent(false);
+    setOtpCode('');
+    setResendCooldown(0);
+  };
+
   const switchMethod = (next: AuthMethod) => {
     setMethod(next);
+    setError('');
+    setProviderDisabled(false);
+    setNotice('');
+  };
+
+  const switchEmailMode = (next: EmailMode) => {
+    setEmailMode(next);
+    resetOtpStep();
     setError('');
     setProviderDisabled(false);
     setNotice('');
@@ -102,6 +145,9 @@ export function LoginView({
     try {
       const credential = await signInWithPopup(auth, googleProvider);
       const syncResult = await syncUserProfileToFirestore(credential.user);
+      if (syncResult.profile) {
+        onProfileSaved?.(syncResult.profile);
+      }
       if (syncResult.error) {
         setNotice(`Signed in, but profile sync had an issue: ${syncResult.error}`);
       } else {
@@ -115,19 +161,25 @@ export function LoginView({
     }
   };
 
-  const handleEmailSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmedEmail = email.trim();
-    if (!trimmedEmail) {
-      setError('Please enter your email address.');
-      return;
+  const validateSignupFields = (): string | null => {
+    if (!fullName.trim()) return 'Please enter your full name.';
+    if (!department.trim()) return 'Please enter your department or branch.';
+    if (!campusYear.trim()) return 'Please select your year.';
+    if (!collegeName.trim()) return 'Please enter your college name.';
+    if (!email.trim()) return 'Please enter your email address.';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      return 'Please enter a valid email address.';
     }
     if (password.length < 6) {
-      setError(
-        emailMode === 'signup'
-          ? 'Please choose a password with at least 6 characters.'
-          : 'Please enter your password.'
-      );
+      return 'Please choose a password with at least 6 characters.';
+    }
+    return null;
+  };
+
+  const requestEmailOtp = async () => {
+    const validationErr = validateSignupFields();
+    if (validationErr) {
+      setError(validationErr);
       return;
     }
 
@@ -136,35 +188,139 @@ export function LoginView({
     setProviderDisabled(false);
     setNotice('');
     try {
-      if (emailMode === 'signup') {
-        const cleanName = fullName.trim().slice(0, BLUEPRINT_LIMITS.maxDisplayName);
-        if (!cleanName) {
-          setError('Please enter your name to create an account.');
-          setBusy(false);
-          return;
+      const response = await fetch('/api/auth/email-otp/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim().toLowerCase() }),
+      });
+      const data = (await response.json().catch(() => ({}))) as {
+        sent?: boolean;
+        error?: string;
+        cooldownSeconds?: number;
+      };
+      if (!response.ok || !data.sent) {
+        setError(data.error || 'Could not send OTP to that email address.');
+        if (typeof data.cooldownSeconds === 'number' && data.cooldownSeconds > 0) {
+          setResendCooldown(data.cooldownSeconds);
         }
-        const credential = await createUserWithEmailAndPassword(auth, trimmedEmail, password);
-        try {
-          await updateProfile(credential.user, { displayName: cleanName });
-        } catch {
-          // Profile name still persisted to Firestore below
-        }
-        const syncResult = await syncUserProfileToFirestore(credential.user, {
-          preferredName: cleanName,
-        });
-        if (syncResult.error) {
-          setNotice(`Account created, but profile sync had an issue: ${syncResult.error}`);
-        } else {
-          onAuthSuccess?.('Account created. Welcome to CampusRelay.');
-        }
-      } else {
+        return;
+      }
+
+      setOtpSent(true);
+      setOtpCode('');
+      setResendCooldown(typeof data.cooldownSeconds === 'number' ? data.cooldownSeconds : 45);
+      setNotice(`We sent a 6-digit OTP to ${email.trim()}. Enter it below to verify your email.`);
+    } catch {
+      setError('Unable to reach the verification server. Please check your connection and try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleEmailSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+
+    if (emailMode === 'signin') {
+      const trimmedEmail = email.trim();
+      if (!trimmedEmail) {
+        setError('Please enter your email address.');
+        return;
+      }
+      if (password.length < 6) {
+        setError('Please enter your password.');
+        return;
+      }
+
+      setBusy(true);
+      setError('');
+      setProviderDisabled(false);
+      setNotice('');
+      try {
         const credential = await signInWithEmailAndPassword(auth, trimmedEmail, password);
         const syncResult = await syncUserProfileToFirestore(credential.user);
+        if (syncResult.profile) {
+          onProfileSaved?.(syncResult.profile);
+        }
         if (syncResult.error) {
           setNotice(`Signed in, but profile sync had an issue: ${syncResult.error}`);
         } else {
           onAuthSuccess?.('Welcome back.');
         }
+      } catch (err) {
+        setProviderDisabled(isOperationDisabledError(err));
+        setError(formatAuthErrorMessage(err, 'email'));
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
+    // Signup step 1: send OTP to email
+    if (!otpSent) {
+      await requestEmailOtp();
+      return;
+    }
+
+    // Signup step 2: verify OTP then create account
+    const validationErr = validateSignupFields();
+    if (validationErr) {
+      setError(validationErr);
+      return;
+    }
+    const cleanOtp = otpCode.replace(/\D/g, '');
+    if (cleanOtp.length !== 6) {
+      setError('Please enter the 6-digit OTP sent to your email.');
+      return;
+    }
+
+    setBusy(true);
+    setError('');
+    setProviderDisabled(false);
+    setNotice('');
+    try {
+      const verifyResp = await fetch('/api/auth/email-otp/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: email.trim().toLowerCase(),
+          code: cleanOtp,
+        }),
+      });
+      const verifyData = (await verifyResp.json().catch(() => ({}))) as {
+        verified?: boolean;
+        error?: string;
+      };
+      if (!verifyResp.ok || !verifyData.verified) {
+        setError(verifyData.error || 'OTP verification failed. Please check the code and try again.');
+        setBusy(false);
+        return;
+      }
+
+      const cleanName = fullName.trim().slice(0, BLUEPRINT_LIMITS.maxDisplayName);
+      const cleanDept = department.trim().slice(0, 80);
+      const cleanYear = campusYear.trim().slice(0, 32);
+      const cleanCollege = collegeName.trim().slice(0, BLUEPRINT_LIMITS.maxCollegeName);
+
+      const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
+      try {
+        await updateProfile(credential.user, { displayName: cleanName });
+      } catch {
+        // Profile name is still persisted in Firestore below
+      }
+      const syncResult = await syncUserProfileToFirestore(credential.user, {
+        preferredName: cleanName,
+        major: cleanDept,
+        campusYear: cleanYear,
+        collegeName: cleanCollege,
+        updateIfExists: true,
+      });
+      if (syncResult.profile) {
+        onProfileSaved?.(syncResult.profile);
+      }
+      if (syncResult.error) {
+        setNotice(`Account created, but profile sync had an issue: ${syncResult.error}`);
+      } else {
+        onAuthSuccess?.('Email verified and account created. Welcome to CampusRelay.');
       }
     } catch (err) {
       setProviderDisabled(isOperationDisabledError(err));
@@ -273,11 +429,7 @@ export function LoginView({
             </span>
             <button
               type="button"
-              onClick={() => {
-                setEmailMode((prev) => (prev === 'signin' ? 'signup' : 'signin'));
-                setError('');
-                setNotice('');
-              }}
+              onClick={() => switchEmailMode(emailMode === 'signin' ? 'signup' : 'signin')}
               className="text-xs font-semibold text-[#2F4A3A] underline decoration-[#2F4A3A]/40 underline-offset-4 hover:decoration-[#2F4A3A]"
             >
               {emailMode === 'signin' ? 'Create account' : 'Have an account? Sign in'}
@@ -285,43 +437,120 @@ export function LoginView({
           </div>
 
           {emailMode === 'signup' && (
-            <div>
-              <label htmlFor="auth-fullname" className="text-xs font-semibold text-[#2B241E]">
-                Full name
-              </label>
-              <input
-                id="auth-fullname"
-                type="text"
-                autoComplete="name"
-                maxLength={BLUEPRINT_LIMITS.maxDisplayName}
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                placeholder="e.g. Aarav Mehta"
-                className="mt-1.5 min-h-[44px] w-full rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] px-3.5 py-2.5 text-base text-[#2B241E] placeholder:text-[#9A8E80] sm:text-sm"
-              />
-            </div>
+            <>
+              <div>
+                <label htmlFor="auth-fullname" className="text-xs font-semibold text-[#2B241E]">
+                  Name <span className="text-[#8E352E]">*</span>
+                </label>
+                <input
+                  id="auth-fullname"
+                  type="text"
+                  autoComplete="name"
+                  required
+                  disabled={otpSent}
+                  maxLength={BLUEPRINT_LIMITS.maxDisplayName}
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder="e.g. Aarav Mehta"
+                  className="mt-1.5 min-h-[44px] w-full rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] px-3.5 py-2.5 text-base text-[#2B241E] placeholder:text-[#9A8E80] disabled:opacity-70 sm:text-sm"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="auth-department" className="text-xs font-semibold text-[#2B241E]">
+                    Department <span className="text-[#8E352E]">*</span>
+                  </label>
+                  <input
+                    id="auth-department"
+                    type="text"
+                    required
+                    disabled={otpSent}
+                    maxLength={80}
+                    value={department}
+                    onChange={(e) => setDepartment(e.target.value)}
+                    placeholder="e.g. Computer Science"
+                    className="mt-1.5 min-h-[44px] w-full rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] px-3.5 py-2.5 text-base text-[#2B241E] placeholder:text-[#9A8E80] disabled:opacity-70 sm:text-sm"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="auth-year" className="text-xs font-semibold text-[#2B241E]">
+                    Year <span className="text-[#8E352E]">*</span>
+                  </label>
+                  <select
+                    id="auth-year"
+                    required
+                    disabled={otpSent}
+                    value={campusYear}
+                    onChange={(e) => setCampusYear(e.target.value)}
+                    className="mt-1.5 min-h-[44px] w-full rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] px-3 py-2.5 text-base text-[#2B241E] disabled:opacity-70 sm:text-sm"
+                  >
+                    <option value="">Select year</option>
+                    {YEAR_OPTIONS.map((yr) => (
+                      <option key={yr} value={yr}>
+                        {yr}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="auth-college" className="text-xs font-semibold text-[#2B241E]">
+                  College name <span className="text-[#8E352E]">*</span>
+                </label>
+                <input
+                  id="auth-college"
+                  type="text"
+                  required
+                  disabled={otpSent}
+                  maxLength={BLUEPRINT_LIMITS.maxCollegeName}
+                  value={collegeName}
+                  onChange={(e) => setCollegeName(e.target.value)}
+                  placeholder="e.g. National Institute of Technology"
+                  className="mt-1.5 min-h-[44px] w-full rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] px-3.5 py-2.5 text-base text-[#2B241E] placeholder:text-[#9A8E80] disabled:opacity-70 sm:text-sm"
+                />
+              </div>
+            </>
           )}
 
           <div>
-            <label htmlFor="auth-email" className="text-xs font-semibold text-[#2B241E]">
-              Email address
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="auth-email" className="text-xs font-semibold text-[#2B241E]">
+                Email address <span className="text-[#8E352E]">*</span>
+              </label>
+              {emailMode === 'signup' && otpSent && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    resetOtpStep();
+                    setError('');
+                    setNotice('');
+                  }}
+                  className="text-[11px] font-semibold text-[#2F4A3A] hover:underline"
+                >
+                  Edit details
+                </button>
+              )}
+            </div>
             <input
               id="auth-email"
               type="email"
               autoComplete="email"
               required
+              disabled={emailMode === 'signup' && otpSent}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@college.edu"
-              className="mt-1.5 min-h-[44px] w-full rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] px-3.5 py-2.5 text-base text-[#2B241E] placeholder:text-[#9A8E80] sm:text-sm"
+              className="mt-1.5 min-h-[44px] w-full rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] px-3.5 py-2.5 text-base text-[#2B241E] placeholder:text-[#9A8E80] disabled:opacity-70 sm:text-sm"
             />
           </div>
 
           <div>
             <div className="flex items-center justify-between gap-2">
               <label htmlFor="auth-password" className="text-xs font-semibold text-[#2B241E]">
-                Password
+                Password <span className="text-[#8E352E]">*</span>
               </label>
               {emailMode === 'signin' && (
                 <button
@@ -341,10 +570,11 @@ export function LoginView({
                 autoComplete={emailMode === 'signin' ? 'current-password' : 'new-password'}
                 required
                 minLength={6}
+                disabled={emailMode === 'signup' && otpSent}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder={emailMode === 'signup' ? 'At least 6 characters' : 'Enter password'}
-                className="min-h-[44px] w-full rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] py-2.5 pl-3.5 pr-11 text-base text-[#2B241E] placeholder:text-[#9A8E80] sm:text-sm"
+                className="min-h-[44px] w-full rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] py-2.5 pl-3.5 pr-11 text-base text-[#2B241E] placeholder:text-[#9A8E80] disabled:opacity-70 sm:text-sm"
               />
               <button
                 type="button"
@@ -357,6 +587,37 @@ export function LoginView({
             </div>
           </div>
 
+          {/* OTP Verification Box revealed after clicking Send OTP */}
+          {emailMode === 'signup' && otpSent && (
+            <div className="rounded-xl border border-[#C7D9CB] bg-[#EEF4EE]/65 p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="auth-email-otp" className="text-xs font-semibold text-[#234B32]">
+                  Enter 6-digit email OTP <span className="text-[#8E352E]">*</span>
+                </label>
+                <button
+                  type="button"
+                  disabled={busy || resendCooldown > 0}
+                  onClick={() => void requestEmailOtp()}
+                  className="text-[11px] font-semibold text-[#2F4A3A] hover:underline disabled:text-[#86786A] disabled:no-underline"
+                >
+                  {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend OTP'}
+                </button>
+              </div>
+              <input
+                id="auth-email-otp"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                required
+                maxLength={6}
+                value={otpCode}
+                onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="••••••"
+                className="mt-2 min-h-[46px] w-full rounded-xl border border-[#B8CEBD] bg-[#FCF9F4] px-4 py-2.5 text-center font-mono text-lg tracking-[0.35em] text-[#2B241E] placeholder:tracking-normal placeholder:text-[#9A8E80]"
+              />
+            </div>
+          )}
+
           <RippleButton
             type="submit"
             disabled={busy}
@@ -366,7 +627,11 @@ export function LoginView({
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
               <>
-                {emailMode === 'signin' ? 'Sign in with Email' : 'Create Account'}
+                {emailMode === 'signin'
+                  ? 'Sign in with Email'
+                  : otpSent
+                    ? 'Verify OTP & Create Account'
+                    : 'Send OTP'}
                 <ArrowRight className="h-4 w-4" />
               </>
             )}
