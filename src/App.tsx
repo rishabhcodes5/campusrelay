@@ -1,11 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Bell,
-  Heart,
-  MessageSquare,
-  Search,
-  ShieldCheck,
-} from 'lucide-react';
+import { Heart, Search } from 'lucide-react';
 import {
   onAuthStateChanged,
   signInWithPopup,
@@ -55,6 +49,12 @@ import { CartDrawer } from './components/CartDrawer';
 import { SellListingView } from './components/SellListingView';
 import { MessagesView } from './components/MessagesView';
 import { AccountView } from './components/AccountView';
+import {
+  CampusFaqSection,
+  CampusMeetupBanner,
+  ExchangeMetricsAndSteps,
+  TrustHighlightsStrip,
+} from './components/HomeEditorialSections';
 import { SAMPLE_STUDENT_LISTINGS } from './data/demoMarketplace';
 import {
   BLUEPRINT_LIMITS,
@@ -144,7 +144,6 @@ function QuadMarketApp() {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
 
-  // Sample catalog listings and local chat threads for sample items
   const [sampleListings, setSampleListings] = useState<StudentListing[]>(SAMPLE_STUDENT_LISTINGS);
   const [localConversations, setLocalConversations] = useState<ConversationRecord[]>([]);
   const [localMessagesMap, setLocalMessagesMap] = useState<Record<string, ChatMessageRecord[]>>({});
@@ -154,7 +153,6 @@ function QuadMarketApp() {
   const [view, setView] = useState<AppView>('home');
   const [selectedProduct, setSelectedProduct] = useState<CatalogItem | null>(null);
   const [quickViewItem, setQuickViewItem] = useState<CatalogItem | null>(null);
-
   const [selectedCategory, setSelectedCategory] = useState<CategoryId | 'all'>('all');
   const [categorySlideDir, setCategorySlideDir] = useState<'right' | 'left'>('right');
   const [onlyWishlist, setOnlyWishlist] = useState(false);
@@ -169,7 +167,6 @@ function QuadMarketApp() {
 
   const [cartItems, setCartItems] = useState<CartEntry[]>(() => readGuestCart());
   const [cartOpen, setCartOpen] = useState(false);
-
   const [flyingItems, setFlyingItems] = useState<FlyingItem[]>([]);
   const [bagBumpKey, setBagBumpKey] = useState(0);
   const bagBtnRef = useRef<HTMLDivElement | null>(null);
@@ -196,7 +193,6 @@ function QuadMarketApp() {
     const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
       setUser(nextUser);
       setAuthReady(true);
-
       if (!nextUser) {
         setProfile(null);
         setCartItems(readGuestCart());
@@ -243,7 +239,6 @@ function QuadMarketApp() {
         handleFirestoreError(err, OperationType.LIST, `users/${nextUser.uid}/wishlist`);
       }
     });
-
     return unsubscribe;
   }, []);
 
@@ -274,7 +269,6 @@ function QuadMarketApp() {
     void loadListings();
   }, [loadListings]);
 
-  // Real-time listeners for conversations & seller order notifications
   useEffect(() => {
     if (!authReady || !user) return;
     const uid = user.uid;
@@ -345,6 +339,7 @@ function QuadMarketApp() {
       (c) => user && (c.buyerId === user.uid || c.sellerId === user.uid)
     );
     localThreads.forEach((c) => map.set(c.id, c));
+
     return Array.from(map.values()).sort((a, b) => {
       const at = (a.updatedAt as { seconds?: number } | undefined)?.seconds ?? 0;
       const bt = (b.updatedAt as { seconds?: number } | undefined)?.seconds ?? 0;
@@ -432,7 +427,6 @@ function QuadMarketApp() {
     const startRect = originEl.getBoundingClientRect();
     const endRect = bagBtnRef.current.getBoundingClientRect();
     const id = flySeqRef.current++;
-
     setFlyingItems((prev) => [
       ...prev.slice(-3),
       {
@@ -445,7 +439,6 @@ function QuadMarketApp() {
         targetY: endRect.top + endRect.height / 2,
       },
     ]);
-
     window.setTimeout(() => {
       setFlyingItems((prev) => prev.filter((f) => f.id !== id));
       setBagBumpKey((k) => k + 1);
@@ -459,6 +452,7 @@ function QuadMarketApp() {
         showToast('That’s your own listing.');
         return;
       }
+
       const variant = (explicitVariant ?? '').slice(0, BLUEPRINT_LIMITS.maxVariant);
       const entryId = `${sanitizeIdSegment(item.id)}_${sanitizeIdSegment(variant || 'std')}`.slice(
         0,
@@ -469,7 +463,6 @@ function QuadMarketApp() {
         const existing = prev.find((p) => p.id === entryId);
         let next: CartEntry[];
         let updated: CartEntry;
-
         if (existing) {
           updated = { ...existing, quantity: 1 };
           next = prev.map((p) => (p.id === entryId ? updated : p));
@@ -490,7 +483,6 @@ function QuadMarketApp() {
           };
           next = [...prev, updated];
         }
-
         if (user) {
           void persistCartItem(updated);
         } else {
@@ -578,7 +570,7 @@ function QuadMarketApp() {
       offerAmount: number
     ) => {
       if (!user) return;
-      const senderName = profile?.displayName || user.displayName || 'Student';
+      const senderName = profile?.displayName || user.displayName || 'You';
       const msg: ChatMessageRecord = {
         id: `lmsg_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
         senderId: user.uid,
@@ -679,7 +671,6 @@ function QuadMarketApp() {
     [user, profile?.displayName]
   );
 
-  // Shared helper: creates (if missing) a privacy-safe conversation between buyer & seller
   const ensureConversation = useCallback(
     async (
       target: {
@@ -702,7 +693,6 @@ function QuadMarketApp() {
         return null;
       }
 
-      // Use a local thread when messaging a sample catalog listing
       if (target.listingId.startsWith('sample-')) {
         return createLocalConversation(target, initialOrderMessage);
       }
@@ -760,7 +750,6 @@ function QuadMarketApp() {
           });
           await batch.commit();
         }
-
         return convId;
       } catch (err) {
         try {
@@ -888,6 +877,7 @@ function QuadMarketApp() {
         showToast(status === 'sold' ? 'Marked as Sold.' : 'Marked as Available.');
         return;
       }
+
       try {
         await updateDoc(doc(db, 'listings', listingId), {
           status,
@@ -922,6 +912,7 @@ function QuadMarketApp() {
         showToast('Listing removed.');
         return;
       }
+
       try {
         await deleteDoc(doc(db, 'listings', listingId));
         removeListingImages(listingId);
@@ -975,7 +966,7 @@ function QuadMarketApp() {
       if (onlyWishlist && !savedIds.includes(item.id)) return false;
       if (queryLower) {
         const detailText = Object.values(item.details || {}).join(' ');
-        const hay = `${item.title} ${item.category} ${item.description} ${detailText} ${item.sellerName}`.toLowerCase();
+        const hay = `${item.title} ${item.category} ${item.description} ${detailText} ${item.sellerName} ${item.campusLocation}`.toLowerCase();
         if (!hay.includes(queryLower)) return false;
       }
       return true;
@@ -995,7 +986,6 @@ function QuadMarketApp() {
     [cartItems]
   );
 
-  // Always snap cleanly to the top when changing views (prevents chat/account jumping to bottom)
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
   }, [view]);
@@ -1018,7 +1008,6 @@ function QuadMarketApp() {
     const prevIdx = getCategoryOrderIndex(currentKey);
     const nextIdx = getCategoryOrderIndex(next);
     setCategorySlideDir(nextIdx >= prevIdx ? 'right' : 'left');
-
     if (next === 'saved') {
       setOnlyWishlist((prev) => !prev);
     } else {
@@ -1058,400 +1047,373 @@ function QuadMarketApp() {
       {showIntro && (
         <IntroSplash onReveal={handleIntroReveal} onDone={handleIntroDone} />
       )}
+
       {siteMounted && (
         <>
           <AmbientBackdrop />
 
           <div className="relative z-10 flex min-h-screen flex-col">
-        <Header
-          currentView={view}
-          onNavigate={handleNavigate}
-          cartCount={cartCount}
-          onOpenCart={() => setCartOpen(true)}
-          unreadMessages={unreadMessages}
-          unreadNotifications={unreadNotifications}
-          bagBumpKey={bagBumpKey}
-          bagBtnRef={bagBtnRef}
-        />
+            <Header
+              currentView={view}
+              onNavigate={handleNavigate}
+              cartCount={cartCount}
+              onOpenCart={() => setCartOpen(true)}
+              unreadMessages={unreadMessages}
+              unreadNotifications={unreadNotifications}
+              bagBumpKey={bagBumpKey}
+              bagBtnRef={bagBtnRef}
+            />
 
-        <main className="flex-1">
-          {view === 'home' && (
-            <section className="animate-view-switch mx-auto max-w-4xl px-4 pt-10 pb-8 text-center sm:px-6 sm:pt-14 sm:pb-10 lg:px-8 lg:pt-16">
-              <p className="text-xs font-semibold tracking-[0.14em] text-[#8C6A43] uppercase">
-                Campus Peer Exchange
-              </p>
-              <h1 className="mt-3 font-display text-[clamp(2.35rem,5vw,4rem)] font-medium leading-[1.06] tracking-[-0.02em] text-[#2B241E] [text-wrap:balance]">
-                Pass on what you’ve <em className="italic font-normal text-[#2F4A3A]">outgrown</em>, find what’s <em className="italic font-normal text-[#2F4A3A]">next</em>.
-              </h1>
-              <p className="mx-auto mt-4 max-w-2xl text-[15px] leading-[1.7] text-[#65594E] sm:text-base">
-                <span className="font-brand font-bold tracking-[-0.02em] text-[#2B241E]">CampusRelay</span> connects students looking to pass along well-kept textbooks, gear, apparel, and everyday essentials directly within campus.
-              </p>
-
-              <div className="mt-7 flex flex-wrap items-center justify-center gap-3.5 sm:mt-8">
-                <RippleButton
-                  onClick={scrollToCatalog}
-                  className="btn-kinetic min-h-[44px] rounded-lg bg-[#2F4A3A] px-7 py-3 text-sm font-medium text-[#FCF9F4] hover:bg-[#23382C]"
-                >
-                  Browse Shop
-                </RippleButton>
-                <button
-                  type="button"
-                  onClick={() => handleNavigate('sell')}
-                  className="btn-ghost-kinetic min-h-[44px] rounded-lg border border-[#C7B9A5]/85 bg-[#FCF9F4] px-6 py-3 text-sm font-medium text-[#2B241E] hover:border-[#2F4A3A]"
-                >
-                  Sell an item
-                </button>
-              </div>
-
-              {!user && (
-                <div className="mt-5">
-                  <button
-                    type="button"
-                    onClick={() => handleNavigate('account')}
-                    className="text-xs font-medium text-[#2F4A3A] underline decoration-[#2F4A3A]/40 underline-offset-4 transition-colors hover:decoration-[#2F4A3A]"
-                  >
-                    Sign in with Google →
-                  </button>
-                </div>
-              )}
-            </section>
-          )}
-
-          {showCatalogPage && (
-            <section
-              ref={catalogSectionRef}
-              className="animate-view-switch mx-auto max-w-7xl px-4 py-7 sm:px-6 sm:py-10 lg:px-8"
-            >
-              <div className="flex flex-wrap items-end justify-between gap-4">
-                <div>
-                  <h2 className="font-display text-2xl font-semibold tracking-tight text-[#2B241E] sm:text-3xl">
-                    {view === 'shop' ? 'Shop' : 'Latest on campus'}
-                  </h2>
-                  <p className="mt-1 text-sm text-[#65594E]">
-                    Pre-owned goods listed directly by students across campus.
+            <main className="flex-1">
+              {/* Preserved Centered Editorial Hero Section */}
+              {view === 'home' && (
+                <section className="animate-view-switch mx-auto max-w-4xl px-4 pt-10 pb-8 text-center sm:px-6 sm:pt-14 sm:pb-10 lg:px-8 lg:pt-16">
+                  <p className="text-xs font-semibold tracking-[0.14em] text-[#8C6A43] uppercase">
+                    Campus Peer Exchange
                   </p>
-                </div>
+                  <h1 className="mt-3 font-display text-[clamp(2.35rem,5vw,4rem)] font-medium leading-[1.06] tracking-[-0.02em] text-[#2B241E] [text-wrap:balance]">
+                    Pass on what you’ve <em className="italic font-normal text-[#2F4A3A]">outgrown</em>, find what’s <em className="italic font-normal text-[#2F4A3A]">next</em>.
+                  </h1>
+                  <p className="mx-auto mt-4 max-w-2xl text-[15px] leading-[1.7] text-[#65594E] sm:text-base">
+                    <span className="font-brand font-bold tracking-[-0.02em] text-[#2B241E]">CampusRelay</span> connects students looking to pass along well-kept textbooks, gear, apparel, and everyday essentials directly within campus.
+                  </p>
 
-                <ToggleSwitch
-                  id="hide-sold-toggle"
-                  checked={hideSold}
-                  onChange={setHideSold}
-                  label="Hide sold items"
-                  compact
-                />
-              </div>
-
-              <div className="vellum-panel mt-5 flex flex-col gap-3 rounded-xl px-3.5 py-3 sm:mt-6 sm:px-4 sm:py-3.5 lg:flex-row lg:items-center lg:justify-between">
-                <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5 lg:pb-0">
-                  <button
-                    type="button"
-                    onClick={() => switchCategoryTab('all')}
-                    className={`btn-tab-pill min-h-[40px] shrink-0 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-medium sm:min-h-0 ${
-                      selectedCategory === 'all' && !onlyWishlist
-                        ? 'is-active bg-[#2F4A3A] text-white shadow-[0_3px_10px_-3px_rgba(47,74,58,0.45)]'
-                        : 'text-[#65594E] hover:bg-[#ECE4D7] hover:text-[#2B241E]'
-                    }`}
-                  >
-                    All
-                  </button>
-                  {CATEGORIES.map((cat) => (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => switchCategoryTab(cat.id)}
-                      className={`btn-tab-pill min-h-[40px] shrink-0 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-medium sm:min-h-0 ${
-                        selectedCategory === cat.id && !onlyWishlist
-                          ? 'is-active bg-[#2F4A3A] text-white shadow-[0_3px_10px_-3px_rgba(47,74,58,0.45)]'
-                          : 'text-[#65594E] hover:bg-[#ECE4D7] hover:text-[#2B241E]'
-                      }`}
+                  <div className="mt-7 flex flex-wrap items-center justify-center gap-3.5 sm:mt-8">
+                    <RippleButton
+                      onClick={scrollToCatalog}
+                      className="btn-kinetic min-h-[44px] rounded-lg bg-[#2F4A3A] px-7 py-3 text-sm font-medium text-[#FCF9F4] hover:bg-[#23382C]"
                     >
-                      {cat.label}
+                      Browse Shop
+                    </RippleButton>
+                    <button
+                      type="button"
+                      onClick={() => handleNavigate('sell')}
+                      className="btn-ghost-kinetic min-h-[44px] rounded-lg border border-[#C7B9A5]/85 bg-[#FCF9F4] px-6 py-3 text-sm font-medium text-[#2B241E] hover:border-[#2F4A3A]"
+                    >
+                      Sell an item
                     </button>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() => switchCategoryTab('saved')}
-                    className={`btn-tab-pill inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3.5 py-2 text-xs font-medium sm:min-h-0 ${
-                      onlyWishlist
-                        ? 'is-active border-[#8E352E]/30 bg-[#8E352E]/10 text-[#8E352E]'
-                        : 'border-transparent text-[#65594E] hover:bg-[#ECE4D7] hover:text-[#2B241E]'
-                    }`}
-                  >
-                    <Heart className={`h-3.5 w-3.5 ${onlyWishlist ? 'fill-current' : ''}`} />
-                    <span className="tabular-nums">Saved ({savedIds.length})</span>
-                  </button>
-                </div>
-
-                <div className="flex items-center gap-2.5 sm:gap-3">
-                  <div className="relative flex-1 sm:w-60 sm:flex-none">
-                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#86786A]" />
-                    <input
-                      type="search"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Search items, brands..."
-                      aria-label="Search listed items"
-                      className="min-h-[42px] w-full rounded-lg border border-[#DDD3C4] bg-[#FCF9F4] py-2 pl-9 pr-3 text-base text-[#2B241E] sm:min-h-0 sm:text-sm"
-                    />
                   </div>
-                  <select
-                    aria-label="Sort products"
-                    value={sortBy}
-                    onChange={(e) => setSortBy(e.target.value as 'featured' | 'price-asc' | 'price-desc')}
-                    className="min-h-[42px] rounded-lg border border-[#DDD3C4] bg-[#FCF9F4] px-3 py-2 text-xs font-medium text-[#2B241E] hover:border-[#2F4A3A] sm:min-h-0"
-                  >
-                    <option value="featured">Newest</option>
-                    <option value="price-asc">Low to high</option>
-                    <option value="price-desc">High to low</option>
-                  </select>
-                </div>
-              </div>
 
-              {listingsLoading ? (
-                <div className="mt-8 rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] px-8 py-14 text-center text-sm text-[#65594E]">
-                  Loading student listings...
-                </div>
-              ) : filteredCatalog.length > 0 ? (
-                <div
-                  key={`${selectedCategory}-${onlyWishlist}-${hideSold}-${sortBy}`}
-                  className={`mt-7 grid grid-cols-1 gap-x-6 gap-y-7 sm:mt-9 sm:grid-cols-2 sm:gap-x-7 sm:gap-y-9 lg:grid-cols-3 ${
-                    categorySlideDir === 'right'
-                      ? 'animate-category-slide-right'
-                      : 'animate-category-slide-left'
-                  }`}
-                >
-                  {filteredCatalog.map((item, idx) => (
-                    <ProductCard
-                      key={item.id}
-                      item={item}
-                      index={idx}
-                      isSaved={savedIds.includes(item.id)}
-                      onToggleSave={handleToggleSave}
-                      onQuickView={(selected) => setQuickViewItem(selected)}
-                      isOwnListing={Boolean(activeUid && item.sellerId === activeUid)}
-                      onSelect={handleOpenProduct}
-                      onAddToCart={(selected, originEl) => handleAddToCart(selected, undefined, originEl)}
-                      onMessageSeller={(selected) => void handleMessageSeller(selected)}
-                    />
-                  ))}
-                </div>
-              ) : (
-                <div className="mt-9 rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] px-8 py-14 text-center shadow-[0_12px_28px_-16px_rgba(43,36,30,0.12)]">
-                  <p className="font-display text-lg font-semibold text-[#2B241E]">
-                    {onlyWishlist
-                      ? 'Your wishlist is empty'
-                      : allListingsMerged.length === 0
-                      ? 'No student items listed yet'
-                      : 'Nothing matched your filter'}
-                  </p>
-                  <p className="mx-auto mt-2 max-w-md text-sm text-[#65594E]">
-                    {onlyWishlist
-                      ? 'Tap the heart on any listing to save it here for later.'
-                      : allListingsMerged.length === 0
-                      ? 'Be the first to sell a textbook, gadget, hoodie, or cycle you own on campus.'
-                      : 'Try clearing your search or picking another category.'}
-                  </p>
-                  <div className="mt-6 flex flex-wrap justify-center gap-3">
-                    {!onlyWishlist && (
-                      <RippleButton
-                        onClick={() => handleNavigate('sell')}
-                        className="btn-kinetic rounded-lg bg-[#2F4A3A] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#23382C]"
-                      >
-                        List an item
-                      </RippleButton>
-                    )}
-                    {(onlyWishlist || searchQuery || selectedCategory !== 'all' || hideSold) && (
+                  {!user && (
+                    <div className="mt-5">
                       <button
                         type="button"
-                        onClick={() => {
-                          setSearchQuery('');
-                          setSelectedCategory('all');
-                          setOnlyWishlist(false);
-                          setHideSold(false);
-                        }}
-                        className="btn-ghost-kinetic rounded-lg border border-[#DDD3C4] bg-[#FCF9F4] px-5 py-2.5 text-sm font-medium text-[#2B241E] hover:border-[#2F4A3A]"
+                        onClick={() => handleNavigate('account')}
+                        className="text-xs font-medium text-[#2F4A3A] underline decoration-[#2F4A3A]/40 underline-offset-4 transition-colors hover:decoration-[#2F4A3A]"
                       >
-                        Show all items
+                        Sign in with Google →
                       </button>
-                    )}
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {/* Aufrecht-inspired Highlights Strip */}
+              {view === 'home' && <TrustHighlightsStrip />}
+
+              {/* Redesigned Catalog Showcase */}
+              {showCatalogPage && (
+                <section
+                  ref={catalogSectionRef}
+                  className="animate-view-switch mx-auto max-w-7xl px-4 py-10 sm:px-6 sm:py-14 lg:px-8"
+                >
+                  <div className="flex flex-wrap items-end justify-between gap-4">
+                    <div>
+                      <p className="text-xs font-semibold tracking-[0.14em] text-[#8C6A43] uppercase">
+                        Student Noticeboard
+                      </p>
+                      <h2 className="mt-1.5 font-display text-2xl font-semibold tracking-tight text-[#2B241E] sm:text-3xl">
+                        {view === 'shop' ? 'All Campus Listings' : 'Latest on campus'}
+                      </h2>
+                      <p className="mt-1 text-sm text-[#65594E]">
+                        Pre-owned textbooks, electronics, apparel, and cycles listed by fellow students.
+                      </p>
+                    </div>
+                    <ToggleSwitch
+                      id="hide-sold-toggle"
+                      checked={hideSold}
+                      onChange={setHideSold}
+                      label="Hide sold items"
+                      compact
+                    />
                   </div>
+
+                  {/* Unified Architectural Filter & Search Toolbar */}
+                  <div className="editorial-card mt-6 flex flex-col gap-3 p-3 sm:p-4 lg:flex-row lg:items-center lg:justify-between">
+                    <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5 lg:pb-0">
+                      <button
+                        type="button"
+                        onClick={() => switchCategoryTab('all')}
+                        className={`btn-tab-pill shrink-0 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-semibold ${
+                          selectedCategory === 'all' && !onlyWishlist
+                            ? 'is-active bg-[#2F4A3A] text-[#FCF9F4] shadow-sm'
+                            : 'text-[#65594E] hover:bg-[#ECE4D7] hover:text-[#2B241E]'
+                        }`}
+                      >
+                        All
+                      </button>
+                      {CATEGORIES.map((cat) => {
+                        const active = selectedCategory === cat.id && !onlyWishlist;
+                        return (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            onClick={() => switchCategoryTab(cat.id)}
+                            className={`btn-tab-pill shrink-0 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-semibold ${
+                              active
+                                ? 'is-active bg-[#2F4A3A] text-[#FCF9F4] shadow-sm'
+                                : 'text-[#65594E] hover:bg-[#ECE4D7] hover:text-[#2B241E]'
+                            }`}
+                          >
+                            {cat.label}
+                          </button>
+                        );
+                      })}
+                      <button
+                        type="button"
+                        onClick={() => switchCategoryTab('saved')}
+                        className={`btn-tab-pill inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3.5 py-2 text-xs font-semibold ${
+                          onlyWishlist
+                            ? 'is-active border-[#8E352E]/30 bg-[#8E352E]/10 text-[#8E352E]'
+                            : 'border-transparent text-[#65594E] hover:bg-[#ECE4D7] hover:text-[#2B241E]'
+                        }`}
+                      >
+                        <Heart className={`h-3.5 w-3.5 ${onlyWishlist ? 'fill-current' : ''}`} />
+                        <span className="tabular-nums">Saved ({savedIds.length})</span>
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-2.5 sm:gap-3">
+                      <div className="relative flex-1 sm:w-60 sm:flex-none">
+                        <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#86786A]" />
+                        <input
+                          type="search"
+                          value={searchQuery}
+                          onChange={(e) => setSearchQuery(e.target.value)}
+                          placeholder="Search items, spots..."
+                          aria-label="Search listed items"
+                          className="min-h-[40px] w-full rounded-xl border border-[#DDD3C4] bg-[#F4EFE6]/70 py-2 pr-3 pl-9 text-base text-[#2B241E] sm:text-sm"
+                        />
+                      </div>
+                      <select
+                        aria-label="Sort products"
+                        value={sortBy}
+                        onChange={(e) => setSortBy(e.target.value as 'featured' | 'price-asc' | 'price-desc')}
+                        className="min-h-[40px] rounded-xl border border-[#DDD3C4] bg-[#F4EFE6]/70 px-3.5 py-2 text-xs font-semibold text-[#2B241E] hover:border-[#2F4A3A]"
+                      >
+                        <option value="featured">Newest</option>
+                        <option value="price-asc">Price: Low to high</option>
+                        <option value="price-desc">Price: High to low</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {listingsLoading ? (
+                    <div className="editorial-card mt-8 px-8 py-14 text-center text-sm text-[#65594E]">
+                      Loading student listings...
+                    </div>
+                  ) : filteredCatalog.length > 0 ? (
+                    <div
+                      key={`${selectedCategory}-${onlyWishlist}-${hideSold}-${sortBy}`}
+                      className={`mt-7 grid grid-cols-2 gap-x-3.5 gap-y-5 sm:mt-10 sm:gap-x-7 sm:gap-y-9 ${
+                        categorySlideDir === 'right'
+                          ? 'animate-category-slide-right'
+                          : 'animate-category-slide-left'
+                      }`}
+                    >
+                      {filteredCatalog.map((item, idx) => (
+                        <ProductCard
+                          key={item.id}
+                          item={item}
+                          index={idx}
+                          isSaved={savedIds.includes(item.id)}
+                          onToggleSave={handleToggleSave}
+                          onQuickView={(selected) => setQuickViewItem(selected)}
+                          isOwnListing={Boolean(activeUid && item.sellerId === activeUid)}
+                          onSelect={handleOpenProduct}
+                          onAddToCart={(selected, originEl) => handleAddToCart(selected, undefined, originEl)}
+                          onMessageSeller={(selected) => void handleMessageSeller(selected)}
+                        />
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="editorial-card mt-9 px-8 py-14 text-center">
+                      <p className="font-display text-lg font-semibold text-[#2B241E]">
+                        {onlyWishlist
+                          ? 'Your wishlist is empty'
+                          : allListingsMerged.length === 0
+                          ? 'No student items listed yet'
+                          : 'Nothing matched your filter'}
+                      </p>
+                      <p className="mx-auto mt-2 max-w-md text-sm text-[#65594E]">
+                        {onlyWishlist
+                          ? 'Tap the heart on any listing to save it here for later.'
+                          : allListingsMerged.length === 0
+                          ? 'Be the first to sell a textbook, gadget, hoodie, or cycle you own on campus.'
+                          : 'Try clearing your search or picking another category.'}
+                      </p>
+                      <div className="mt-6 flex flex-wrap justify-center gap-3">
+                        {!onlyWishlist && (
+                          <RippleButton
+                            onClick={() => handleNavigate('sell')}
+                            className="btn-kinetic rounded-xl bg-[#2F4A3A] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#23382C]"
+                          >
+                            List an item
+                          </RippleButton>
+                        )}
+                        {(onlyWishlist || searchQuery || selectedCategory !== 'all' || hideSold) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSearchQuery('');
+                              setSelectedCategory('all');
+                              setOnlyWishlist(false);
+                              setHideSold(false);
+                            }}
+                            className="btn-ghost-kinetic rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] px-5 py-2.5 text-sm font-semibold text-[#2B241E] hover:border-[#2F4A3A]"
+                          >
+                            Show all items
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {/* Aufrecht-inspired Contrast Banner, Metrics/Steps, and FAQ */}
+              {view === 'home' && (
+                <>
+                  <CampusMeetupBanner onNavigate={handleNavigate} />
+                  <ExchangeMetricsAndSteps />
+                  <CampusFaqSection onNavigate={handleNavigate} />
+                </>
+              )}
+
+              {view === 'product' && selectedProduct && (
+                <div className="animate-view-switch">
+                  <ProductDetailView
+                    item={selectedProduct}
+                    isOwnListing={Boolean(activeUid && selectedProduct.sellerId === activeUid)}
+                    isSaved={savedIds.includes(selectedProduct.id)}
+                    onToggleSave={handleToggleSave}
+                    onBack={() => setView('shop')}
+                    onAddToCart={handleAddToCart}
+                    onMessageSeller={(item) => void handleMessageSeller(item)}
+                    onUpdateStatus={handleUpdateListingStatus}
+                    onDeleteListing={handleDeleteListing}
+                  />
                 </div>
               )}
-            </section>
-          )}
 
-          {view === 'home' && (
-            <section className="mx-auto mt-10 max-w-7xl space-y-6 px-4 sm:mt-12 sm:space-y-8 sm:px-6 lg:px-8">
-              <div className="vellum-panel rounded-2xl px-6 py-8 sm:px-10 sm:py-10">
-                <div className="mx-auto max-w-3xl text-center">
-                  <p className="text-xs font-semibold tracking-[0.14em] text-[#8C6A43] uppercase">
-                    About CampusRelay
-                  </p>
-                  <h2 className="mt-2.5 font-display text-2xl font-medium tracking-tight text-[#2B241E] sm:text-3xl [text-wrap:balance]">
-                    Good things deserve another semester, not a dusty shelf.
-                  </h2>
-                  <p className="mt-4 text-[15px] leading-[1.78] text-[#65594E]">
-                    Every term ends with calculators packed away, bikes left idle, and perfectly good jackets or textbooks searching for their next owner. <span className="font-brand font-bold tracking-[-0.02em] text-[#2B241E]">CampusRelay</span> was built to keep those handoffs simple and trustworthy—a calm campus noticeboard where real photos, honest details, and private conversations replace noisy group chats and awkward strangers.
-                  </p>
+              {view === 'sell' && (
+                <div className="animate-view-switch">
+                  <SellListingView
+                    user={user}
+                    onSignIn={handleSignIn}
+                    onCreated={async () => {
+                      setPhotoVersion((v) => v + 1);
+                      await loadListings();
+                      showToast('Your listing is live on Shop.');
+                      setView('shop');
+                    }}
+                  />
                 </div>
-              </div>
+              )}
 
-              <div className="vellum-panel grid grid-cols-1 gap-7 rounded-2xl p-6 sm:p-8 md:grid-cols-3 md:gap-8 md:p-10">
-                <div>
-                  <MessageSquare className="h-5 w-5 text-[#2F4A3A]" />
-                  <h3 className="mt-3 font-display text-lg font-medium text-[#2B241E]">
-                    Private conversations
-                  </h3>
-                  <p className="mt-2 text-sm leading-relaxed text-[#65594E]">
-                    Ask questions, negotiate fairly, and decide where to meet—without sharing personal phone numbers.
-                  </p>
+              {view === 'messages' && (
+                <div className="animate-view-switch">
+                  <MessagesView
+                    user={user}
+                    activeUserId={activeUid}
+                    conversations={conversations}
+                    activeConversationId={activeConversationId}
+                    localMessagesMap={localMessagesMap}
+                    onSelectConversation={setActiveConversationId}
+                    onSendLocalMessage={handleSendLocalMessage}
+                    onMarkLocalRead={handleMarkLocalRead}
+                    onSignIn={handleSignIn}
+                    onBrowseShop={() => handleNavigate('shop')}
+                  />
                 </div>
-                <div className="md:border-l md:border-[#DDD3C4]/80 md:pl-8">
-                  <Bell className="h-5 w-5 text-[#2F4A3A]" />
-                  <h3 className="mt-3 font-display text-lg font-medium text-[#2B241E]">
-                    Prompt order alerts
-                  </h3>
-                  <p className="mt-2 text-sm leading-relaxed text-[#65594E]">
-                    Orders appear straight in your account so buyers and sellers can coordinate handovers effortlessly.
-                  </p>
-                </div>
-                <div className="md:border-l md:border-[#DDD3C4]/80 md:pl-8">
-                  <ShieldCheck className="h-5 w-5 text-[#2F4A3A]" />
-                  <h3 className="mt-3 font-display text-lg font-medium text-[#2B241E]">
-                    Honest specifications
-                  </h3>
-                  <p className="mt-2 text-sm leading-relaxed text-[#65594E]">
-                    Every category gathers practical details alongside real seller photos, so you know what to expect.
-                  </p>
-                </div>
-              </div>
-            </section>
-          )}
+              )}
 
-          {view === 'product' && selectedProduct && (
-            <div className="animate-view-switch">
-              <ProductDetailView
-                item={selectedProduct}
-                isOwnListing={Boolean(activeUid && selectedProduct.sellerId === activeUid)}
-                isSaved={savedIds.includes(selectedProduct.id)}
-                onToggleSave={handleToggleSave}
-                onBack={() => setView('shop')}
-                onAddToCart={handleAddToCart}
-                onMessageSeller={(item) => void handleMessageSeller(item)}
-                onUpdateStatus={handleUpdateListingStatus}
-                onDeleteListing={handleDeleteListing}
-              />
+              {view === 'account' && (
+                <div className="animate-view-switch">
+                  <AccountView
+                    user={user}
+                    profile={profile}
+                    myListings={myListings}
+                    wishlistedItems={wishlistedItems}
+                    notifications={notifications}
+                    onSignIn={handleSignIn}
+                    onSignOut={handleSignOut}
+                    onProfileSaved={setProfile}
+                    onUpdateListingStatus={handleUpdateListingStatus}
+                    onDeleteListing={handleDeleteListing}
+                    onToggleSave={handleToggleSave}
+                    onOpenProduct={handleOpenProduct}
+                    onMarkNotificationRead={handleMarkNotificationRead}
+                    onDeleteNotification={handleDeleteNotification}
+                    onOpenNotificationChat={handleOpenNotificationChat}
+                    onContactOrderSeller={handleContactOrderLineSeller}
+                    onGoSell={() => handleNavigate('sell')}
+                    onGoShop={() => handleNavigate('shop')}
+                  />
+                </div>
+              )}
+            </main>
+
+            <Footer onNavigate={handleNavigate} onSelectCategory={handleSelectCategory} />
+          </div>
+
+          <MobileBottomNav
+            currentView={view}
+            onNavigate={handleNavigate}
+            unreadMessages={unreadMessages}
+            unreadNotifications={unreadNotifications}
+          />
+
+          <CartDrawer
+            open={cartOpen}
+            onClose={() => setCartOpen(false)}
+            items={cartItems}
+            user={user}
+            profile={profile}
+            onSignIn={handleSignIn}
+            onUpdateQty={handleUpdateQty}
+            onRemoveItem={handleRemoveCartItem}
+            onClearCart={handleClearCart}
+            onViewOrders={() => handleNavigate('account')}
+            onContactOrderSeller={handleContactOrderSeller}
+            onEnsureOrderChats={handleEnsureOrderChats}
+            onOrderPlaced={() => {
+              showToast('Order placed — the seller has been notified.');
+            }}
+          />
+
+          <QuickViewModal
+            item={quickViewItem}
+            isSaved={Boolean(quickViewItem && savedIds.includes(quickViewItem.id))}
+            isOwnListing={Boolean(activeUid && quickViewItem?.sellerId === activeUid)}
+            onClose={() => setQuickViewItem(null)}
+            onToggleSave={handleToggleSave}
+            onAddToCart={handleAddToCart}
+            onOpenFullPage={handleOpenProduct}
+            onMessageSeller={(item) => void handleMessageSeller(item)}
+          />
+
+          <FlyingCartOverlay items={flyingItems} />
+
+          {toast && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="animate-toast-up fixed bottom-20 left-1/2 z-50 w-max max-w-[calc(100vw-2rem)] rounded-xl bg-[#2B241E] px-4 py-2.5 text-center text-sm font-medium text-white shadow-[0_12px_28px_-10px_rgba(43,36,30,0.45)] md:bottom-6"
+            >
+              {toast}
             </div>
           )}
-
-          {view === 'sell' && (
-            <div className="animate-view-switch">
-              <SellListingView
-                user={user}
-                onSignIn={handleSignIn}
-                onCreated={async () => {
-                  setPhotoVersion((v) => v + 1);
-                  await loadListings();
-                  showToast('Your listing is live on Shop.');
-                  setView('shop');
-                }}
-              />
-            </div>
-          )}
-
-          {view === 'messages' && (
-            <div className="animate-view-switch">
-              <MessagesView
-                user={user}
-                activeUserId={activeUid}
-                conversations={conversations}
-                activeConversationId={activeConversationId}
-                localMessagesMap={localMessagesMap}
-                onSelectConversation={setActiveConversationId}
-                onSendLocalMessage={handleSendLocalMessage}
-                onMarkLocalRead={handleMarkLocalRead}
-                onSignIn={handleSignIn}
-                onBrowseShop={() => handleNavigate('shop')}
-              />
-            </div>
-          )}
-
-          {view === 'account' && (
-            <div className="animate-view-switch">
-              <AccountView
-                user={user}
-                profile={profile}
-                myListings={myListings}
-                wishlistedItems={wishlistedItems}
-                notifications={notifications}
-                onSignIn={handleSignIn}
-                onSignOut={handleSignOut}
-                onProfileSaved={setProfile}
-                onUpdateListingStatus={handleUpdateListingStatus}
-                onDeleteListing={handleDeleteListing}
-                onToggleSave={handleToggleSave}
-                onOpenProduct={handleOpenProduct}
-                onMarkNotificationRead={handleMarkNotificationRead}
-                onDeleteNotification={handleDeleteNotification}
-                onOpenNotificationChat={handleOpenNotificationChat}
-                onContactOrderSeller={handleContactOrderLineSeller}
-                onGoSell={() => handleNavigate('sell')}
-                onGoShop={() => handleNavigate('shop')}
-              />
-            </div>
-          )}
-        </main>
-
-        <Footer onNavigate={handleNavigate} onSelectCategory={handleSelectCategory} />
-      </div>
-
-      <MobileBottomNav
-        currentView={view}
-        onNavigate={handleNavigate}
-        unreadMessages={unreadMessages}
-        unreadNotifications={unreadNotifications}
-      />
-
-      <CartDrawer
-        open={cartOpen}
-        onClose={() => setCartOpen(false)}
-        items={cartItems}
-        user={user}
-        profile={profile}
-        onSignIn={handleSignIn}
-        onUpdateQty={handleUpdateQty}
-        onRemoveItem={handleRemoveCartItem}
-        onClearCart={handleClearCart}
-        onViewOrders={() => handleNavigate('account')}
-        onContactOrderSeller={handleContactOrderSeller}
-        onEnsureOrderChats={handleEnsureOrderChats}
-        onOrderPlaced={() => {
-          showToast('Order placed — the seller has been notified.');
-        }}
-      />
-
-      <QuickViewModal
-        item={quickViewItem}
-        isSaved={Boolean(quickViewItem && savedIds.includes(quickViewItem.id))}
-        isOwnListing={Boolean(activeUid && quickViewItem?.sellerId === activeUid)}
-        onClose={() => setQuickViewItem(null)}
-        onToggleSave={handleToggleSave}
-        onAddToCart={handleAddToCart}
-        onOpenFullPage={handleOpenProduct}
-        onMessageSeller={(item) => void handleMessageSeller(item)}
-      />
-
-      <FlyingCartOverlay items={flyingItems} />
-
-      {toast && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="animate-toast-up fixed bottom-20 left-1/2 z-50 w-max max-w-[calc(100vw-2rem)] rounded-lg bg-[#2B241E] px-4 py-2.5 text-center text-sm font-medium text-white shadow-[0_12px_28px_-10px_rgba(43,36,30,0.45)] md:bottom-6"
-        >
-          {toast}
-        </div>
-      )}
         </>
       )}
     </div>

@@ -1,5 +1,6 @@
+
 import { useEffect } from 'react';
-import { Eye, Heart, Lock, MessageSquare, ShieldCheck, X } from 'lucide-react';
+import { Eye, Heart, Lock, MapPin, MessageSquare, ShieldCheck, X } from 'lucide-react';
 import { ProductMedia } from './ProductMedia';
 import { RippleButton, TiltStage } from './MotionPrimitives';
 import { DETAIL_LABELS } from '../data/categoryQuestions';
@@ -53,7 +54,7 @@ export function QuickViewModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#2B241E]/45 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#2B241E]/45 p-4 backdrop-blur-[3px]"
       onClick={onClose}
     >
       <div
@@ -61,7 +62,7 @@ export function QuickViewModal({
         aria-modal="true"
         aria-label={`Quick look for ${item.title}`}
         onClick={(e) => e.stopPropagation()}
-        className="animate-modal-in relative grid max-h-[90vh] w-full max-w-4xl grid-cols-1 overflow-y-auto rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] shadow-[0_28px_70px_-20px_rgba(43,36,30,0.35)] md:grid-cols-12"
+        className="animate-modal-in relative grid max-h-[90vh] w-full max-w-4xl grid-cols-1 overflow-y-auto rounded-[22px] border border-[#DDD3C4] bg-[#FCF9F4] shadow-[0_28px_70px_-20px_rgba(43,36,30,0.35)] md:grid-cols-12"
       >
         <button
           type="button"
@@ -74,10 +75,10 @@ export function QuickViewModal({
 
         <div className="flex items-center bg-[#ECE4D7] p-6 md:col-span-6">
           <TiltStage
-            maxTilt={3.5}
-            className="w-full overflow-hidden rounded-lg border border-[#DDD3C4] shadow-[0_14px_30px_-14px_rgba(43,36,30,0.22)]"
+            maxTilt={3.2}
+            className="w-full overflow-hidden rounded-[14px] border border-[#DDD3C4] bg-[#FCF9F4] p-2 shadow-[0_14px_30px_-14px_rgba(43,36,30,0.22)]"
           >
-            <div className="aspect-[4/3] w-full overflow-hidden">
+            <div className="aspect-[4/3] w-full overflow-hidden rounded-[10px]">
               <div
                 className="h-full w-full transition-transform duration-150 ease-out"
                 style={{
@@ -102,7 +103,7 @@ export function QuickViewModal({
             <span aria-hidden="true">·</span>
             <span>{item.condition}</span>
             <span aria-hidden="true">·</span>
-            <span className={isSold ? 'font-medium text-[#8E352E]' : 'font-medium text-[#2B5B3F]'}>
+            <span className={isSold ? 'font-semibold text-[#8E352E]' : 'font-semibold text-[#2B5B3F]'}>
               {isSold ? 'Sold' : item.status === 'reserved' ? 'Reserved' : 'Available'}
             </span>
           </div>
@@ -125,7 +126,7 @@ export function QuickViewModal({
           <p className="mt-3 text-sm leading-relaxed text-[#65594E]">{item.description}</p>
 
           {detailEntries.length > 0 && (
-            <dl className="mt-4 grid grid-cols-2 gap-2 border-t border-[#ECE4D7] pt-3 text-xs">
+            <dl className="mt-4 grid grid-cols-2 gap-2.5 border-t border-[#ECE4D7] pt-3.5 text-xs">
               {detailEntries.map((entry) => (
                 <div key={entry.key}>
                   <dt className="text-[#86786A]">{entry.label}</dt>
@@ -135,14 +136,14 @@ export function QuickViewModal({
             </dl>
           )}
 
-          <div className="mt-4 space-y-1.5 border-t border-[#ECE4D7] pt-3 text-xs text-[#65594E]">
+          <div className="mt-4 space-y-1.5 border-t border-[#ECE4D7] pt-3.5 text-xs text-[#65594E]">
             <div className="flex items-center gap-2">
               <ShieldCheck className="h-3.5 w-3.5 text-[#2F4A3A]" />
               <span>Listed by {item.sellerName}</span>
             </div>
             <div className="flex items-center gap-2">
-              <MessageSquare className="h-3.5 w-3.5 text-[#2F4A3A]" />
-              <span>Meetup spot is agreed inside chat.</span>
+              <MapPin className="h-3.5 w-3.5 text-[#8C6A43]" />
+              <span>Pickup: {item.campusLocation}</span>
             </div>
             <div className="flex items-center gap-2 text-[#86786A]">
               <Lock className="h-3 w-3" />
@@ -157,7 +158,7 @@ export function QuickViewModal({
                 onClick={(e) => {
                   onAddToCart(item, '', e.currentTarget);
                 }}
-                className="btn-kinetic flex-1 rounded-lg bg-[#2F4A3A] px-5 py-2.5 text-sm font-medium text-white disabled:cursor-not-allowed disabled:bg-[#D9CFC0] disabled:text-[#65594E]"
+                className="btn-kinetic flex-1 rounded-xl bg-[#2F4A3A] px-5 py-2.5 text-sm font-semibold text-[#FCF9F4] disabled:cursor-not-allowed disabled:bg-[#D9CFC0] disabled:text-[#65594E]"
               >
                 {isSold ? 'Sold' : isOwnListing ? 'Your listing' : `Add to bag · ${formatPrice(item.price)}`}
               </RippleButton>
@@ -165,7 +166,7 @@ export function QuickViewModal({
                 type="button"
                 aria-label={isSaved ? 'Remove from wishlist' : 'Save to wishlist'}
                 onClick={() => onToggleSave(item.id)}
-                className={`btn-ghost-kinetic inline-flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-lg border ${
+                className={`btn-ghost-kinetic inline-flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-xl border ${
                   isSaved
                     ? 'border-[#8E352E]/30 bg-[#8E352E]/5 text-[#8E352E]'
                     : 'border-[#DDD3C4] bg-[#FCF9F4] text-[#65594E]'
@@ -182,7 +183,7 @@ export function QuickViewModal({
                   onClose();
                   onOpenFullPage(item);
                 }}
-                className="btn-ghost-kinetic inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-[#DDD3C4] bg-[#FCF9F4] px-4 py-2 text-xs font-medium text-[#2B241E]"
+                className="btn-ghost-kinetic inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] px-4 py-2 text-xs font-medium text-[#2B241E]"
               >
                 <Eye className="h-3.5 w-3.5" />
                 See full details
@@ -194,7 +195,7 @@ export function QuickViewModal({
                     onClose();
                     onMessageSeller(item);
                   }}
-                  className="btn-ghost-kinetic inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-[#2F4A3A]/40 bg-[#FCF9F4] px-4 py-2 text-xs font-medium text-[#2F4A3A] hover:bg-[#E9EFEA]"
+                  className="btn-ghost-kinetic inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#2F4A3A]/40 bg-[#FCF9F4] px-4 py-2 text-xs font-medium text-[#2F4A3A] hover:bg-[#E9EFEA]"
                 >
                   <MessageSquare className="h-3.5 w-3.5" />
                   Contact seller

@@ -1,3 +1,4 @@
+
 import { MessageSquare, PlusCircle, Store, User } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { AppView } from '../types/marketplace';
@@ -32,14 +33,13 @@ export function MobileBottomNav({
   return (
     <nav
       aria-label="Mobile navigation"
-      className="pb-mobile-nav fixed inset-x-0 bottom-0 z-40 border-t border-[#DDD3C4]/90 bg-[#FCF9F4]/95 shadow-[0_-6px_22px_-14px_rgba(43,36,30,0.22)] backdrop-blur-md md:hidden"
+      className="pb-mobile-nav fixed inset-x-0 bottom-0 z-40 border-t border-[#DDD3C4]/90 bg-[#FCF9F4]/95 shadow-[0_-6px_22px_-14px_rgba(43,36,30,0.2)] backdrop-blur-md md:hidden"
     >
       <div className="grid h-14 grid-cols-4 items-center">
         {tabs.map(({ view, label, Icon, badge = 0 }) => {
           const active =
             currentView === view ||
             (view === 'shop' && (currentView === 'home' || currentView === 'product'));
-
           return (
             <button
               key={view}
@@ -52,8 +52,8 @@ export function MobileBottomNav({
             >
               <span className="relative inline-flex items-center justify-center">
                 <Icon
-                  className="h-[21px] w-[21px]"
-                  strokeWidth={active ? 2.2 : 1.8}
+                  className="h-[20px] w-[20px]"
+                  strokeWidth={active ? 2.2 : 1.75}
                 />
                 {badge > 0 && (
                   <span className="absolute -top-1.5 -right-2.5 inline-flex min-w-[16px] items-center justify-center rounded-full bg-[#8E352E] px-1 text-[10px] font-semibold leading-4 text-white tabular-nums">
