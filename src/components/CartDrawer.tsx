@@ -82,20 +82,16 @@ export function CartDrawer({
     gateway: 'test',
     stripeConfigured: false,
   });
-
   const [promoInput, setPromoInput] = useState('');
   const [appliedPromo, setAppliedPromo] = useState('');
   const [promoMessage, setPromoMessage] = useState('');
-
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('upi');
   const [buyerName, setBuyerName] = useState('');
   const [phone, setPhone] = useState('');
-
   const [cardNumber, setCardNumber] = useState('');
   const [expiry, setExpiry] = useState('');
   const [cvc, setCvc] = useState('');
   const [upiId, setUpiId] = useState('');
-
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [receipt, setReceipt] = useState<ConfirmedReceipt | null>(null);
@@ -109,7 +105,6 @@ export function CartDrawer({
     if (!open) return;
     setBuyerName((prev) => prev || profile?.displayName || user?.displayName || '');
     setPhone((prev) => prev || profile?.phone || '');
-
     fetch('/api/payments/status')
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -138,7 +133,6 @@ export function CartDrawer({
     discount = Math.round(subtotal * 0.15 * 100) / 100;
   }
 
-  const deliveryFee = 0;
   const total = Math.round(Math.max(0, subtotal - discount) * 100) / 100;
 
   const handleApplyPromo = () => {
@@ -180,7 +174,6 @@ export function CartDrawer({
   const handleCheckoutSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-
     if (!isSignedIn) {
       await onSignIn();
       return;
@@ -198,8 +191,6 @@ export function CartDrawer({
       setError('Please enter a private contact number for your receipt.');
       return;
     }
-
-    // Prevent ordering own listing
     if (items.some((item) => item.sellerId === uid)) {
       setError('Remove your own listing from the bag before checking out.');
       return;
@@ -226,7 +217,6 @@ export function CartDrawer({
           idempotencyKey,
         }),
       });
-
       const intentData = (await intentRes.json()) as {
         error?: string;
         intentId: string;
@@ -249,7 +239,6 @@ export function CartDrawer({
           upiId,
         }),
       });
-
       const confirmData = (await confirmRes.json()) as {
         error?: string;
         verified: boolean;
@@ -269,7 +258,6 @@ export function CartDrawer({
       const orderId = `ord_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
       const batch = writeBatch(db);
       const orderRef = doc(db, 'orders', orderId);
-
       batch.set(orderRef, {
         id: orderId,
         buyerId: uid,
@@ -292,7 +280,6 @@ export function CartDrawer({
       });
 
       const sellerTargets: OrderedSellerTarget[] = [];
-
       items.forEach((item, idx) => {
         const safeProductId = sanitizeIdSegment(item.productId);
         const lineId = `line_${idx + 1}_${safeProductId.slice(0, 20)}`;
@@ -311,7 +298,6 @@ export function CartDrawer({
           sellerName: item.sellerName.slice(0, BLUEPRINT_LIMITS.maxDisplayName),
         });
 
-        // Create atomic seller notification (strictly NO phone number, NO email, NO hostel room)
         const isSampleListing = safeProductId.startsWith('sample-');
         if (item.source === 'resale' && item.sellerId && item.sellerId !== uid && !isSampleListing) {
           const notifId = `ntf_${Date.now()}_${idx + 1}_${Math.random().toString(36).slice(2, 6)}`;
@@ -320,7 +306,6 @@ export function CartDrawer({
             0,
             300
           );
-
           batch.set(doc(db, 'notifications', notifId), {
             id: notifId,
             recipientId: item.sellerId,
@@ -367,14 +352,15 @@ export function CartDrawer({
         itemCount: confirmData.itemCount,
         sellers: sellerTargets,
       });
-
       setCardNumber('');
       setExpiry('');
       setCvc('');
       setUpiId('');
+
       if (sellerTargets.length > 0 && onEnsureOrderChats) {
         void onEnsureOrderChats(sellerTargets);
       }
+
       await onClearCart();
       onOrderPlaced?.(sellerTargets.length);
       setStep('confirmed');
@@ -392,250 +378,238 @@ export function CartDrawer({
   const resetAndClose = () => {
     setStep('cart');
     setError('');
-    setReceipt(null);
     onClose();
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-[#2B241E]/40 backdrop-blur-[2px]">
-      <div
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-[#2B241E]/45 backdrop-blur-[3px]"
+      onClick={resetAndClose}
+    >
+      <aside
         role="dialog"
         aria-modal="true"
         aria-label="Shopping bag and checkout"
-        className="animate-drawer-in flex h-[100dvh] w-full max-w-md flex-col bg-[#FCF9F4] shadow-[-20px_0_50px_-15px_rgba(43,36,30,0.28)]"
+        onClick={(e) => e.stopPropagation()}
+        className="animate-drawer-in flex h-full w-full max-w-lg flex-col border-l border-[#DDD3C4] bg-[#FCF9F4] shadow-[-24px_0_60px_-24px_rgba(43,36,30,0.35)]"
       >
-        <div className="flex items-center justify-between border-b border-[#DDD3C4] px-4 py-3.5 sm:px-6 sm:py-4">
-          <h2 className="font-display text-lg font-semibold text-[#2B241E]">
-            {step === 'cart'
-              ? `Your bag (${items.reduce((s, i) => s + i.quantity, 0)})`
-              : step === 'checkout'
-              ? 'Checkout'
-              : 'Order placed'}
-          </h2>
+        <div className="flex items-center justify-between border-b border-[#DDD3C4] px-5 py-4 sm:px-6">
+          <div>
+            <p className="text-[11px] font-semibold tracking-[0.12em] text-[#8C6A43] uppercase">
+              {step === 'cart' ? '01 · Bag' : step === 'checkout' ? '02 · Checkout' : '03 · Receipt'}
+            </p>
+            <h2 className="mt-0.5 font-display text-lg font-semibold text-[#2B241E]">
+              {step === 'cart'
+                ? 'Your Bag'
+                : step === 'checkout'
+                ? 'Complete Order'
+                : 'Order Confirmed'}
+            </h2>
+          </div>
           <button
             type="button"
             aria-label="Close bag"
             onClick={resetAndClose}
-            className="inline-flex h-10 w-10 items-center justify-center rounded-md text-[#65594E] hover:bg-[#ECE4D7] hover:text-[#2B241E] sm:h-9 sm:w-9"
+            className="btn-ghost-kinetic inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#DDD3C4] bg-[#FCF9F4] text-[#2B241E]"
           >
-            <X className="h-5 w-5" />
+            <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-4 py-5 sm:px-6">
-          {step === 'cart' && (
-            <>
-              {items.length === 0 ? (
-                <div className="flex h-full flex-col items-center justify-center py-20 text-center">
-                  <p className="font-display text-lg font-semibold text-[#2B241E]">
-                    Your bag is empty
-                  </p>
-                  <p className="mt-2 max-w-xs text-sm text-[#65594E]">
-                    Add pre-owned campus essentials listed by fellow students.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={resetAndClose}
-                    className="btn-kinetic mt-6 min-h-[42px] rounded-lg bg-[#2F4A3A] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#23382C]"
-                  >
-                    Browse Shop
-                  </button>
-                </div>
-              ) : (
-                <div className="divide-y divide-[#ECE4D7]">
-                  {items.map((item) => (
-                    <div key={item.id} className="flex gap-4 py-4">
-                      <div className="h-20 w-24 shrink-0 overflow-hidden rounded-md bg-[#ECE4D7]">
-                        <ProductMedia
-                          imageKey={item.imageKey}
-                          imageUrl={item.imageUrl}
-                          alt={item.title}
-                          className="h-full w-full"
-                        />
+        <div className="flex-1 overflow-y-auto px-5 py-5 sm:px-6">
+          {step === 'cart' && items.length === 0 && (
+            <div className="py-16 text-center">
+              <p className="font-display text-xl font-semibold text-[#2B241E]">
+                Your bag is empty
+              </p>
+              <p className="mx-auto mt-2 max-w-xs text-sm text-[#65594E]">
+                Add textbooks, clothing, bikes, or dorm essentials from Shop to reserve or check out.
+              </p>
+            </div>
+          )}
+
+          {step === 'cart' && items.length > 0 && (
+            <div className="space-y-6">
+              <ul className="divide-y divide-[#ECE4D7] rounded-2xl border border-[#DDD3C4] bg-[#F4EFE6]/55">
+                {items.map((item) => (
+                  <li key={item.id} className="flex gap-4 p-4">
+                    <div className="h-20 w-24 shrink-0 overflow-hidden rounded-xl border border-[#DDD3C4] bg-[#ECE4D7]">
+                      <ProductMedia
+                        imageKey={item.imageKey}
+                        imageUrl={item.imageUrl}
+                        alt={item.title}
+                        className="h-full w-full"
+                      />
+                    </div>
+                    <div className="flex min-w-0 flex-1 flex-col">
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="truncate font-display text-sm font-semibold text-[#2B241E]">
+                          {item.title}
+                        </p>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${item.title}`}
+                          onClick={() => onRemoveItem(item.id)}
+                          className="text-[#86786A] hover:text-[#8E352E]"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
                       </div>
-                      <div className="flex min-w-0 flex-1 flex-col">
-                        <div className="flex items-start justify-between gap-2">
-                          <h3 className="line-clamp-1 text-sm font-semibold text-[#2B241E]">
-                            {item.title}
-                          </h3>
+                      <p className="mt-0.5 text-xs text-[#65594E]">
+                        Seller: {item.sellerName}
+                      </p>
+                      <div className="mt-auto flex items-center justify-between pt-3">
+                        <div className="inline-flex items-center rounded-xl border border-[#DDD3C4] bg-[#FCF9F4]">
                           <button
                             type="button"
-                            aria-label={`Remove ${item.title}`}
-                            onClick={() => onRemoveItem(item.id)}
-                            className="text-[#86786A] hover:text-[#8E352E]"
+                            aria-label="Decrease quantity"
+                            onClick={() => onUpdateQty(item.id, -1)}
+                            className="inline-flex h-8 w-8 items-center justify-center text-[#65594E] hover:text-[#2B241E]"
                           >
-                            <Trash2 className="h-4 w-4" />
+                            <Minus className="h-3.5 w-3.5" />
+                          </button>
+                          <span className="min-w-[24px] text-center font-mono text-xs font-semibold tabular-nums text-[#2B241E]">
+                            {item.quantity}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label="Increase quantity"
+                            onClick={() => onUpdateQty(item.id, 1)}
+                            className="inline-flex h-8 w-8 items-center justify-center text-[#65594E] hover:text-[#2B241E]"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
                           </button>
                         </div>
-                        <p className="mt-0.5 text-xs text-[#86786A]">
-                          Seller: {item.sellerName}
-                        </p>
-                        <div className="mt-auto flex items-center justify-between pt-2">
-                          <div className="inline-flex items-center rounded border border-[#DDD3C4]">
-                            <button
-                              type="button"
-                              aria-label="Decrease quantity"
-                              onClick={() => onUpdateQty(item.id, -1)}
-                              className="inline-flex h-9 w-9 items-center justify-center text-[#2B241E] hover:bg-[#ECE4D7] sm:h-7 sm:w-7"
-                            >
-                              <Minus className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
-                            </button>
-                            <span className="w-8 text-center font-mono text-xs tabular-nums sm:w-7">
-                              {item.quantity}
-                            </span>
-                            <button
-                              type="button"
-                              aria-label="Increase quantity"
-                              disabled={item.source === 'resale' && item.quantity >= 1}
-                              onClick={() => onUpdateQty(item.id, 1)}
-                              className="inline-flex h-9 w-9 items-center justify-center text-[#2B241E] hover:bg-[#ECE4D7] disabled:opacity-40 sm:h-7 sm:w-7"
-                            >
-                              <Plus className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
-                            </button>
-                          </div>
-                          <span className="font-mono text-sm font-semibold tabular-nums text-[#2B241E]">
-                            {formatPrice(item.price * item.quantity)}
-                          </span>
-                        </div>
+                        <span className="font-mono text-sm font-semibold tabular-nums text-[#2B241E]">
+                          {formatPrice(item.price * item.quantity)}
+                        </span>
                       </div>
                     </div>
-                  ))}
+                  </li>
+                ))}
+              </ul>
 
-                  <div className="pt-5">
-                    <label htmlFor="promo-code" className="text-xs font-medium text-[#65594E]">
-                      Got a code? Try CAMPUS10 or FINALS15
-                    </label>
-                    <div className="mt-2 flex gap-2">
-                      <input
-                        id="promo-code"
-                        type="text"
-                        value={promoInput}
-                        onChange={(e) => setPromoInput(e.target.value)}
-                        placeholder="Enter code"
-                        className="flex-1 rounded-md border border-[#DDD3C4] px-3 py-2.5 text-base text-[#2B241E] uppercase sm:py-2 sm:text-sm"
-                      />
-                      <button
-                        type="button"
-                        onClick={handleApplyPromo}
-                        className="btn-ghost-kinetic rounded-md border border-[#2F4A3A] px-4 py-2 text-xs font-medium text-[#2F4A3A] hover:bg-[#E9EFEA]"
-                      >
-                        Apply
-                      </button>
-                    </div>
-                    {promoMessage && (
-                      <p className="mt-1.5 text-xs text-[#65594E]">{promoMessage}</p>
-                    )}
-                  </div>
+              <div className="rounded-2xl border border-[#DDD3C4] bg-[#F4EFE6]/80 p-4">
+                <p className="text-xs font-semibold text-[#2B241E]">Student promo code</p>
+                <div className="mt-2 flex gap-2">
+                  <input
+                    type="text"
+                    value={promoInput}
+                    onChange={(e) => setPromoInput(e.target.value)}
+                    placeholder="CAMPUS10 or FINALS15"
+                    className="min-w-0 flex-1 rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] px-3.5 py-2 font-mono text-xs uppercase text-[#2B241E]"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleApplyPromo}
+                    className="btn-ghost-kinetic rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] px-4 py-2 text-xs font-semibold text-[#2B241E] hover:border-[#2F4A3A]"
+                  >
+                    Apply
+                  </button>
                 </div>
-              )}
-            </>
+                {promoMessage && (
+                  <p className="mt-2 text-xs text-[#2F4A3A]">{promoMessage}</p>
+                )}
+              </div>
+            </div>
           )}
 
           {step === 'checkout' && (
             <form id="checkout-form" onSubmit={handleCheckoutSubmit} className="space-y-5">
               {!isSignedIn && (
-                <div className="rounded-lg border border-[#DDD3C4] bg-[#F4EFE6] p-4">
-                  <p className="text-sm font-medium text-[#2B241E]">
-                    Sign in to place your order
-                  </p>
+                <div className="rounded-2xl border border-[#DDD3C4] bg-[#F4EFE6] p-4">
+                  <p className="text-sm font-semibold text-[#2B241E]">Sign in required</p>
                   <p className="mt-1 text-xs text-[#65594E]">
-                    We notify the seller right away and open a private chat so you can decide where to meet.
+                    Sign in with Google to place your order and open private handover chat with the seller.
                   </p>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={onSignIn}
-                      className="btn-kinetic rounded-md bg-[#2F4A3A] px-4 py-2 text-xs font-medium text-white hover:bg-[#23382C]"
-                    >
-                      Sign in with Google
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void onSignIn()}
+                    className="btn-kinetic mt-3 rounded-xl bg-[#2F4A3A] px-4 py-2 text-xs font-semibold text-white"
+                  >
+                    Sign in with Google
+                  </button>
                 </div>
               )}
 
-              <div className="flex items-start gap-2 rounded-lg border border-[#DDD3C4] bg-[#F4EFE6] p-3.5 text-xs leading-relaxed text-[#65594E]">
-                <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#2F4A3A]" />
-                <span>
-                  Your phone number stays strictly private. After ordering, you and the seller decide the meetup time and spot directly inside chat.
-                </span>
-              </div>
-
-              <div className="space-y-3">
+              <div className="space-y-3 rounded-2xl border border-[#DDD3C4] bg-[#F4EFE6]/65 p-4">
+                <p className="text-xs font-semibold tracking-[0.08em] text-[#86786A] uppercase">
+                  Receipt Details
+                </p>
                 <div>
-                  <label htmlFor="buyer-name" className="text-xs font-medium text-[#65594E]">
-                    Your name (shown to seller)
+                  <label htmlFor="chk-name" className="text-xs font-semibold text-[#2B241E]">
+                    Your name *
                   </label>
                   <input
-                    id="buyer-name"
+                    id="chk-name"
                     required
-                    maxLength={BLUEPRINT_LIMITS.maxDisplayName}
                     value={buyerName}
                     onChange={(e) => setBuyerName(e.target.value)}
-                    placeholder="Riya Mehta"
-                    className="mt-1 w-full rounded-md border border-[#DDD3C4] px-3 py-2.5 text-base text-[#2B241E] sm:text-sm"
+                    placeholder="Aarav Sharma"
+                    className="mt-1 w-full rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] px-3.5 py-2.5 text-sm text-[#2B241E]"
                   />
                 </div>
                 <div>
-                  <label htmlFor="buyer-phone" className="text-xs font-medium text-[#65594E]">
-                    Phone number (kept private on your receipt)
+                  <label htmlFor="chk-phone" className="text-xs font-semibold text-[#2B241E]">
+                    Private phone (for order record only) *
                   </label>
                   <input
-                    id="buyer-phone"
+                    id="chk-phone"
                     required
-                    inputMode="tel"
-                    maxLength={BLUEPRINT_LIMITS.maxPhone}
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="+91 98765 43210"
-                    className="mt-1 w-full rounded-md border border-[#DDD3C4] px-3 py-2.5 text-base text-[#2B241E] sm:text-sm"
+                    className="mt-1 w-full rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] px-3.5 py-2.5 text-sm text-[#2B241E]"
                   />
+                  <p className="mt-1.5 flex items-center gap-1 text-[11px] text-[#86786A]">
+                    <Lock className="h-3 w-3 shrink-0" />
+                    <span>Never shared with sellers. Meetup happens in chat.</span>
+                  </p>
                 </div>
               </div>
 
-              <div className="border-t border-[#DDD3C4] pt-4">
-                <div className="flex items-center justify-between">
-                  <p className="text-xs font-medium text-[#2B241E]">Payment method</p>
-                  <span className="inline-flex items-center gap-1 text-[11px] text-[#65594E]">
-                    <Lock className="h-3 w-3" />
-                    {gateway.stripeConfigured ? 'Stripe Secure' : 'Test Mode'}
-                  </span>
-                </div>
-
-                <div className="mt-2 grid grid-cols-3 gap-1 rounded-lg bg-[#ECE4D7] p-1">
-                  {(['upi', 'card', 'cod'] as PaymentMethod[]).map((method) => (
+              <div className="rounded-2xl border border-[#DDD3C4] bg-[#F4EFE6]/65 p-4">
+                <p className="text-xs font-semibold tracking-[0.08em] text-[#86786A] uppercase">
+                  Payment Method
+                </p>
+                <div className="mt-3 grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      { id: 'upi', label: 'UPI' },
+                      { id: 'card', label: 'Card' },
+                      { id: 'cod', label: 'At Meetup' },
+                    ] as const
+                  ).map((method) => (
                     <button
-                      key={method}
+                      key={method.id}
                       type="button"
-                      onClick={() => setPaymentMethod(method)}
-                      className={`rounded-md py-2 text-xs font-medium transition-colors ${
-                        paymentMethod === method
-                          ? 'bg-[#FCF9F4] text-[#2B241E] shadow-sm'
-                          : 'text-[#65594E]'
+                      onClick={() => setPaymentMethod(method.id)}
+                      className={`rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
+                        paymentMethod === method.id
+                          ? 'border-[#2F4A3A] bg-[#2F4A3A] text-[#FCF9F4]'
+                          : 'border-[#DDD3C4] bg-[#FCF9F4] text-[#2B241E]'
                       }`}
                     >
-                      {method === 'upi' ? 'UPI' : method === 'card' ? 'Card' : 'Pay at meetup'}
+                      {method.label}
                     </button>
                   ))}
                 </div>
 
                 {paymentMethod === 'upi' && (
-                  <div className="mt-3 space-y-2">
+                  <div className="mt-3">
                     <input
                       aria-label="UPI ID"
                       required
                       value={upiId}
                       onChange={(e) => setUpiId(e.target.value)}
                       placeholder="yourname@okaxis"
-                      className="w-full rounded-md border border-[#DDD3C4] px-3 py-2.5 text-base text-[#2B241E] sm:py-2 sm:text-sm"
+                      className="w-full rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] px-3.5 py-2.5 font-mono text-sm text-[#2B241E]"
                     />
-                    <p className="text-[11px] text-[#86786A]">
-                      Running in test mode right now — no money is deducted from your bank.
-                    </p>
                   </div>
                 )}
 
                 {paymentMethod === 'card' && (
-                  <div className="mt-3 space-y-3">
+                  <div className="mt-3 space-y-2.5">
                     <input
                       aria-label="Card number"
                       required
@@ -643,7 +617,7 @@ export function CartDrawer({
                       value={cardNumber}
                       onChange={(e) => setCardNumber(formatCardInput(e.target.value))}
                       placeholder="4242 4242 4242 4242"
-                      className="w-full rounded-md border border-[#DDD3C4] px-3 py-2.5 font-mono text-base text-[#2B241E] sm:py-2 sm:text-sm"
+                      className="w-full rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] px-3.5 py-2.5 font-mono text-sm text-[#2B241E]"
                     />
                     <div className="grid grid-cols-2 gap-3">
                       <input
@@ -653,7 +627,7 @@ export function CartDrawer({
                         value={expiry}
                         onChange={(e) => setExpiry(formatExpiryInput(e.target.value))}
                         placeholder="MM/YY"
-                        className="w-full rounded-md border border-[#DDD3C4] px-3 py-2.5 font-mono text-base text-[#2B241E] sm:py-2 sm:text-sm"
+                        className="w-full rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] px-3.5 py-2.5 font-mono text-sm text-[#2B241E]"
                       />
                       <input
                         aria-label="CVC security code"
@@ -663,7 +637,7 @@ export function CartDrawer({
                         value={cvc}
                         onChange={(e) => setCvc(e.target.value.replace(/\D/g, '').slice(0, 4))}
                         placeholder="CVV"
-                        className="w-full rounded-md border border-[#DDD3C4] px-3 py-2.5 font-mono text-base text-[#2B241E] sm:py-2 sm:text-sm"
+                        className="w-full rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] px-3.5 py-2.5 font-mono text-sm text-[#2B241E]"
                       />
                     </div>
                     {!gateway.stripeConfigured && (
@@ -682,7 +656,7 @@ export function CartDrawer({
               </div>
 
               {error && (
-                <p className="rounded border border-[#8E352E]/30 bg-[#8E352E]/5 px-3 py-2 text-xs text-[#8E352E]">
+                <p className="rounded-xl border border-[#8E352E]/30 bg-[#8E352E]/5 px-3.5 py-2.5 text-xs text-[#8E352E]">
                   {error}
                 </p>
               )}
@@ -710,7 +684,7 @@ export function CartDrawer({
                 </div>
                 <div className="flex justify-between">
                   <dt className="text-[#65594E]">Status</dt>
-                  <dd className="text-xs font-medium text-[#2B5B3F]">
+                  <dd className="text-xs font-semibold text-[#2B5B3F]">
                     {receipt.paymentStatus === 'verified_stripe'
                       ? 'Paid via Stripe'
                       : receipt.paymentStatus === 'verified_test'
@@ -737,7 +711,7 @@ export function CartDrawer({
                         resetAndClose();
                         void onContactOrderSeller(target);
                       }}
-                      className="btn-kinetic flex w-full items-center justify-center gap-2 rounded-lg bg-[#2F4A3A] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#23382C]"
+                      className="btn-kinetic flex w-full items-center justify-center gap-2 rounded-xl bg-[#2F4A3A] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#23382C]"
                     >
                       <MessageSquare className="h-4 w-4" />
                       Chat with {target.sellerName} ({target.title})
@@ -753,7 +727,7 @@ export function CartDrawer({
                     resetAndClose();
                     onViewOrders();
                   }}
-                  className="btn-ghost-kinetic w-full rounded-lg border border-[#DDD3C4] px-4 py-2.5 text-sm font-medium text-[#2B241E] hover:border-[#2F4A3A]"
+                  className="btn-ghost-kinetic w-full rounded-xl border border-[#DDD3C4] px-4 py-2.5 text-sm font-semibold text-[#2B241E] hover:border-[#2F4A3A]"
                 >
                   See my orders
                 </button>
@@ -763,7 +737,7 @@ export function CartDrawer({
         </div>
 
         {step !== 'confirmed' && items.length > 0 && (
-          <div className="pb-safe border-t border-[#DDD3C4] bg-[#F4EFE6] px-4 pt-4 sm:px-6 sm:pb-4">
+          <div className="pb-safe border-t border-[#DDD3C4] bg-[#F4EFE6] px-5 pt-4 sm:px-6 sm:pb-5">
             <dl className="space-y-1.5 text-sm">
               <div className="flex justify-between text-[#65594E]">
                 <dt>Subtotal</dt>
@@ -777,7 +751,7 @@ export function CartDrawer({
               )}
               <div className="flex justify-between text-[#65594E]">
                 <dt>Handover</dt>
-                <dd className="text-xs font-medium text-[#2F4A3A]">Arranged in chat</dd>
+                <dd className="text-xs font-semibold text-[#2F4A3A]">Arranged in chat</dd>
               </div>
               <div className="flex justify-between border-t border-[#DDD3C4] pt-2 text-[15px] font-semibold text-[#2B241E]">
                 <dt>Total</dt>
@@ -789,7 +763,7 @@ export function CartDrawer({
               <button
                 type="button"
                 onClick={() => setStep('checkout')}
-                className="btn-kinetic mt-4 w-full rounded-lg bg-[#2F4A3A] px-5 py-3 text-sm font-medium text-white hover:bg-[#23382C]"
+                className="btn-kinetic mt-4 w-full rounded-xl bg-[#2F4A3A] px-5 py-3 text-sm font-semibold text-white hover:bg-[#23382C]"
               >
                 Go to checkout
               </button>
@@ -801,7 +775,7 @@ export function CartDrawer({
                     setStep('cart');
                     setError('');
                   }}
-                  className="btn-ghost-kinetic rounded-lg border border-[#C7B9A5] bg-[#FCF9F4] px-4 py-3 text-sm font-medium text-[#2B241E] hover:border-[#2F4A3A]"
+                  className="btn-ghost-kinetic rounded-xl border border-[#C7B9A5] bg-[#FCF9F4] px-4 py-3 text-sm font-semibold text-[#2B241E] hover:border-[#2F4A3A]"
                 >
                   Back
                 </button>
@@ -809,7 +783,7 @@ export function CartDrawer({
                   type="submit"
                   form="checkout-form"
                   disabled={submitting || !isSignedIn}
-                  className="btn-kinetic flex-1 rounded-lg bg-[#2F4A3A] px-5 py-3 text-sm font-medium text-white hover:bg-[#23382C] disabled:cursor-not-allowed disabled:opacity-50"
+                  className="btn-kinetic flex-1 rounded-xl bg-[#2F4A3A] px-5 py-3 text-sm font-semibold text-white hover:bg-[#23382C] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {submitting
                     ? 'Processing...'
@@ -821,7 +795,7 @@ export function CartDrawer({
             )}
           </div>
         )}
-      </div>
+      </aside>
     </div>
   );
 }
