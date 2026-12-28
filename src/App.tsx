@@ -367,7 +367,7 @@ function QuadMarketApp() {
         showToast('Welcome back.');
       }
     } catch (err) {
-      showToast(formatAuthErrorMessage(err));
+      showToast(formatAuthErrorMessage(err, 'google'));
     }
   }, [showToast]);
 

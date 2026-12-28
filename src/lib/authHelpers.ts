@@ -4,7 +4,9 @@ import { db, parseFirestoreUserMessage } from './firebase';
 import { BLUEPRINT_LIMITS } from '../types/marketplace';
 import type { UserProfile } from '../types/marketplace';
 
-export function formatAuthErrorMessage(error: unknown): string {
+export type AuthProviderKind = 'email' | 'google' | 'phone';
+
+export function formatAuthErrorMessage(error: unknown, provider?: AuthProviderKind): string {
   const code =
     typeof error === 'object' && error !== null && 'code' in error
       ? String((error as { code?: unknown }).code || '')
@@ -21,7 +23,16 @@ export function formatAuthErrorMessage(error: unknown): string {
       return 'This site domain is not yet authorized in Firebase Authentication. Add it under Authentication → Settings → Authorized domains.';
     case 'auth/operation-not-allowed':
     case 'auth/configuration-not-found':
-      return 'This sign-in method is not enabled yet in Firebase Authentication. Enable it in the Firebase Console.';
+      if (provider === 'email') {
+        return 'Email/Password sign-in is currently turned off for this app. Turn it on in Firebase Console → Authentication → Sign-in method, or sign in with Google for now.';
+      }
+      if (provider === 'phone') {
+        return 'Phone number sign-in is currently turned off for this app. Turn it on in Firebase Console → Authentication → Sign-in method, or sign in with Google for now.';
+      }
+      if (provider === 'google') {
+        return 'Google sign-in is currently turned off for this app. Turn it on in Firebase Console → Authentication → Sign-in method.';
+      }
+      return 'This sign-in method is currently turned off for this app. Turn it on in Firebase Console → Authentication → Sign-in method.';
     case 'auth/invalid-credential':
     case 'auth/wrong-password':
     case 'auth/user-not-found':
