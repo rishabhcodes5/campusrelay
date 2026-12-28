@@ -98,7 +98,7 @@ export function AccountView({
     setDisplayName(profile?.displayName || user?.displayName || '');
     setMajor(profile?.major || '');
     setCampusYear(profile?.campusYear || '');
-    setPhone(profile?.phone || '');
+    setPhone(profile?.phone || user?.phoneNumber || '');
   }, [profile, user]);
 
   useEffect(() => {
@@ -123,7 +123,8 @@ export function AccountView({
         setOrders(rows);
       })
       .catch((err) => {
-        handleFirestoreError(err, OperationType.LIST, 'orders');
+        console.error('Orders load error:', err);
+        setOrders([]);
       })
       .finally(() => {
         setOrdersLoading(false);
@@ -153,7 +154,7 @@ export function AccountView({
     setSavingProfile(true);
     setProfileNotice('');
     const uid = user.uid;
-    const campusEmail = (user.email || 'student@college.edu').slice(0, 160);
+    const campusEmail = (user.email || '').slice(0, 160);
     const payload: UserProfile = {
       uid,
       displayName: displayName.trim().slice(0, BLUEPRINT_LIMITS.maxDisplayName) || 'Student',
@@ -200,7 +201,7 @@ export function AccountView({
   }> = [];
   const activeCount = myListings.filter((l) => l.status !== 'sold').length;
   const soldCount = myListings.filter((l) => l.status === 'sold').length;
-  const displayEmail = user.email || profile?.campusEmail || '';
+  const displayEmail = user.email || user.phoneNumber || profile?.campusEmail || profile?.phone || '';
 
   return (
     <section className="animate-view-switch mx-auto max-w-6xl px-4 py-7 sm:px-6 sm:py-12 lg:px-8">

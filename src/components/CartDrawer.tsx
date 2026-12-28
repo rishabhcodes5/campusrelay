@@ -4,6 +4,7 @@ import type { User } from 'firebase/auth';
 import { doc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType, parseFirestoreUserMessage } from '../lib/firebase';
 import { ProductMedia } from './ProductMedia';
+import { LoginView } from './LoginView';
 import {
   BLUEPRINT_LIMITS,
   formatPrice,
@@ -104,7 +105,7 @@ export function CartDrawer({
   useEffect(() => {
     if (!open) return;
     setBuyerName((prev) => prev || profile?.displayName || user?.displayName || '');
-    setPhone((prev) => prev || profile?.phone || '');
+    setPhone((prev) => prev || profile?.phone || user?.phoneNumber || '');
     fetch('/api/payments/status')
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -515,22 +516,12 @@ export function CartDrawer({
           )}
 
           {step === 'checkout' && (
-            <form id="checkout-form" onSubmit={handleCheckoutSubmit} className="space-y-5">
+            <div className="space-y-5">
               {!isSignedIn && (
-                <div className="rounded-2xl border border-[#DDD3C4] bg-[#F4EFE6] p-4">
-                  <p className="text-sm font-semibold text-[#2B241E]">Sign in required</p>
-                  <p className="mt-1 text-xs text-[#65594E]">
-                    Sign in with Google to place your order and open private handover chat with the seller.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => void onSignIn()}
-                    className="btn-kinetic mt-3 rounded-xl bg-[#2F4A3A] px-4 py-2 text-xs font-semibold text-white"
-                  >
-                    Sign in with Google
-                  </button>
-                </div>
+                <LoginView compact onGoogleSignIn={onSignIn} />
               )}
+
+              <form id="checkout-form" onSubmit={handleCheckoutSubmit} className="space-y-5">
 
               <div className="space-y-3 rounded-2xl border border-[#DDD3C4] bg-[#F4EFE6]/65 p-4">
                 <p className="text-xs font-semibold tracking-[0.08em] text-[#86786A] uppercase">
@@ -660,7 +651,8 @@ export function CartDrawer({
                   {error}
                 </p>
               )}
-            </form>
+              </form>
+            </div>
           )}
 
           {step === 'confirmed' && receipt && (

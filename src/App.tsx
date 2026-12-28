@@ -29,6 +29,7 @@ import {
   OperationType,
   parseFirestoreUserMessage,
 } from './lib/firebase';
+import { formatAuthErrorMessage, syncUserProfileToFirestore } from './lib/authHelpers';
 import { readUploadedImagesMap, removeListingImages } from './lib/listingImages';
 import { AmbientBackdrop } from './components/AmbientBackdrop';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -203,15 +204,12 @@ function QuadMarketApp() {
         return;
       }
 
-      try {
-        const snap = await getDoc(doc(db, 'users', nextUser.uid));
-        if (snap.exists()) {
-          setProfile(snap.data() as UserProfile);
-        } else {
-          setProfile(null);
-        }
-      } catch (err) {
-        handleFirestoreError(err, OperationType.GET, `users/${nextUser.uid}`);
+      const syncResult = await syncUserProfileToFirestore(nextUser);
+      if (syncResult.profile) {
+        setProfile(syncResult.profile);
+      } else if (syncResult.error) {
+        setProfile(null);
+        showToast(syncResult.error);
       }
 
       try {
@@ -224,7 +222,8 @@ function QuadMarketApp() {
           setCartItems(readGuestCart());
         }
       } catch (err) {
-        handleFirestoreError(err, OperationType.LIST, `users/${nextUser.uid}/cartItems`);
+        console.error('Cart load error:', err);
+        setCartItems(readGuestCart());
       }
 
       try {
@@ -236,11 +235,12 @@ function QuadMarketApp() {
         setSavedIds(ids);
         writeLocalWishlist(ids);
       } catch (err) {
-        handleFirestoreError(err, OperationType.LIST, `users/${nextUser.uid}/wishlist`);
+        console.error('Wishlist load error:', err);
+        setSavedIds(readLocalWishlist());
       }
     });
     return unsubscribe;
-  }, []);
+  }, [showToast]);
 
   const loadListings = useCallback(async () => {
     setListingsLoading(true);
@@ -295,7 +295,7 @@ function QuadMarketApp() {
         setBuyerConvs(snap.docs.map((d) => d.data() as ConversationRecord));
       },
       (err) => {
-        handleFirestoreError(err, OperationType.LIST, 'conversations');
+        console.error('Buyer conversations error:', err);
       }
     );
 
@@ -305,7 +305,7 @@ function QuadMarketApp() {
         setSellerConvs(snap.docs.map((d) => d.data() as ConversationRecord));
       },
       (err) => {
-        handleFirestoreError(err, OperationType.LIST, 'conversations');
+        console.error('Seller conversations error:', err);
       }
     );
 
@@ -321,7 +321,7 @@ function QuadMarketApp() {
         setNotifications(rows);
       },
       (err) => {
-        handleFirestoreError(err, OperationType.LIST, 'notifications');
+        console.error('Notifications error:', err);
       }
     );
 
@@ -359,10 +359,15 @@ function QuadMarketApp() {
 
   const handleSignIn = useCallback(async () => {
     try {
-      await signInWithPopup(auth, googleProvider);
-      showToast('Welcome back.');
-    } catch {
-      showToast('Sign-in was canceled.');
+      const credential = await signInWithPopup(auth, googleProvider);
+      const syncResult = await syncUserProfileToFirestore(credential.user);
+      if (syncResult.error) {
+        showToast(syncResult.error);
+      } else {
+        showToast('Welcome back.');
+      }
+    } catch (err) {
+      showToast(formatAuthErrorMessage(err));
     }
   }, [showToast]);
 
@@ -685,7 +690,7 @@ function QuadMarketApp() {
     ): Promise<string | null> => {
       if (!user) {
         setView('account');
-        showToast('Sign in with Google to chat with sellers.');
+        showToast('Sign in to chat with sellers.');
         return null;
       }
       if (target.sellerId === user.uid) {
@@ -1101,7 +1106,7 @@ function QuadMarketApp() {
                         onClick={() => handleNavigate('account')}
                         className="text-xs font-medium text-[#2F4A3A] underline decoration-[#2F4A3A]/40 underline-offset-4 transition-colors hover:decoration-[#2F4A3A]"
                       >
-                        Sign in with Google →
+                        Sign in or create account →
                       </button>
                     </div>
                   )}
