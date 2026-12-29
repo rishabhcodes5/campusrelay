@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Check, ImagePlus, MapPin, Star, Upload, X } from 'lucide-react';
+import { Check, ImagePlus, Lock, MapPin, Star, Upload, X } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType, parseFirestoreUserMessage } from '../lib/firebase';
@@ -38,6 +38,8 @@ export function SellListingView({
 }: SellListingViewProps) {
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<CategoryId>('books');
+  const [useCustomCategory, setUseCustomCategory] = useState(false);
+  const [customCategory, setCustomCategory] = useState('');
   const [slideDir, setSlideDir] = useState<'right' | 'left'>('right');
   const [condition, setCondition] = useState<ItemCondition>('Good');
   const [price, setPrice] = useState('');
@@ -55,7 +57,19 @@ export function SellListingView({
 
   const questions = CATEGORY_QUESTIONS[category] || [];
 
-  const handleCategoryChange = (next: CategoryId) => {
+  const handleCategorySelect = (value: string) => {
+    if (value === '__other__') {
+      setUseCustomCategory(true);
+      if (category !== 'dorm') {
+        setSlideDir('right');
+        setCategory('dorm');
+        setDetails({});
+      }
+      return;
+    }
+    const next = value as CategoryId;
+    setUseCustomCategory(false);
+    setCustomCategory('');
     if (next === category) return;
     const prevIdx = CATEGORIES.findIndex((c) => c.id === category);
     const nextIdx = CATEGORIES.findIndex((c) => c.id === next);
@@ -142,6 +156,12 @@ export function SellListingView({
       return;
     }
 
+    const cleanCustomCategory = customCategory.trim().slice(0, BLUEPRINT_LIMITS.maxDetailValue);
+    if (useCustomCategory && !cleanCustomCategory) {
+      setError('Please enter your category name.');
+      return;
+    }
+
     const sanitizedDetails: ListingDetails = {};
     for (const q of questions) {
       const val = (details[q.key] ?? '').trim().slice(0, BLUEPRINT_LIMITS.maxDetailValue);
@@ -152,6 +172,12 @@ export function SellListingView({
       if (val && ALLOWED_DETAIL_KEYS.has(q.key)) {
         sanitizedDetails[q.key] = val;
       }
+    }
+    if (useCustomCategory && cleanCustomCategory && ALLOWED_DETAIL_KEYS.has('brandType')) {
+      const existingBrand = sanitizedDetails.brandType;
+      sanitizedDetails.brandType = existingBrand
+        ? `${cleanCustomCategory} · ${existingBrand}`.slice(0, BLUEPRINT_LIMITS.maxDetailValue)
+        : cleanCustomCategory;
     }
 
     const fallbackKey: ImageKey = CATEGORY_IMAGE_KEYS[category]?.[0]?.key || 'books_textbooks';
@@ -183,6 +209,8 @@ export function SellListingView({
       });
       saveListingImages(listingId, uploadedPhotos);
       setTitle('');
+      setUseCustomCategory(false);
+      setCustomCategory('');
       setPrice('');
       setOriginalPrice('');
       setDescription('');
@@ -217,55 +245,75 @@ export function SellListingView({
   const previewImageKey: ImageKey = CATEGORY_IMAGE_KEYS[category]?.[0]?.key || 'books_textbooks';
   const parsedPreviewPrice = Number(price);
   const parsedPreviewOriginal = Number(originalPrice);
+  const previewSavings =
+    Number.isFinite(parsedPreviewPrice) &&
+    Number.isFinite(parsedPreviewOriginal) &&
+    parsedPreviewOriginal > parsedPreviewPrice &&
+    parsedPreviewPrice > 0
+      ? Math.round(((parsedPreviewOriginal - parsedPreviewPrice) / parsedPreviewOriginal) * 100)
+      : 0;
+
+  const displayCategoryLabel = useCustomCategory
+    ? customCategory.trim() || 'Other'
+    : CATEGORY_LABELS[category];
 
   return (
-    <section className="animate-view-switch mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-12 lg:px-8">
-      <div className="border-b border-[#DDD3C4] pb-6">
-        <p className="text-xs font-semibold tracking-[0.14em] text-[#8C6A43] uppercase">
-          New Listing
-        </p>
-        <h1 className="mt-2 font-display text-2xl font-semibold tracking-tight text-[#2B241E] sm:text-3xl [text-wrap:balance]">
-          List an item for fellow students
-        </h1>
-        <p className="mt-2 max-w-2xl text-sm text-[#65594E] sm:text-[15px]">
-          Add honest condition details and real photos. Buyers message you privately to agree on the meetup time and spot.
-        </p>
-      </div>
-
-      <div className="mt-8 grid grid-cols-1 items-start gap-8 lg:grid-cols-12 lg:gap-10">
-        {/* Left 7 cols: Structured Listing Studio Form */}
-        <form onSubmit={handleSubmit} className="space-y-6 lg:col-span-7">
-          {/* 1. Category Switcher */}
-          <div className="editorial-card p-5 sm:p-6">
-            <p className="text-xs font-semibold tracking-[0.1em] text-[#86786A] uppercase">
-              01 · Category *
-            </p>
-            <div className="no-scrollbar mt-3 flex items-center gap-1.5 overflow-x-auto rounded-xl border border-[#DDD3C4] bg-[#ECE4D7]/80 p-1.5">
-              {CATEGORIES.map((c) => {
-                const active = category === c.id;
-                return (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => handleCategoryChange(c.id)}
-                    className={`btn-tab-pill shrink-0 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-semibold ${
-                      active
-                        ? 'is-active bg-[#2F4A3A] text-[#FCF9F4] shadow-sm'
-                        : 'text-[#65594E] hover:text-[#2B241E]'
-                    }`}
-                  >
-                    {c.label}
-                  </button>
-                );
-              })}
+    <section className="animate-view-switch mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-10 lg:px-8">
+      <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12 lg:gap-10">
+        {/* Left 7 cols: Single Solid Unified Listing Form */}
+        <form
+          onSubmit={handleSubmit}
+          className="divide-y divide-[#ECE4D7] rounded-2xl border border-[#DDD3C4] bg-[#FCF9F4] shadow-[0_14px_32px_-20px_rgba(43,36,30,0.16)] lg:col-span-7"
+        >
+          {/* 01. Category, Title, Condition & Pricing */}
+          <div className="space-y-5 p-6 sm:p-8">
+            <div>
+              <h1 className="font-display text-xl font-semibold text-[#2B241E] sm:text-2xl">
+                01. Category, title & price
+              </h1>
+              <p className="mt-0.5 text-xs text-[#65594E]">
+                Choose a category (or enter your own) and keep the title specific.
+              </p>
             </div>
-          </div>
 
-          {/* 2. Core Details & Pricing */}
-          <div className="editorial-card space-y-5 p-5 sm:p-6">
-            <p className="text-xs font-semibold tracking-[0.1em] text-[#86786A] uppercase">
-              02 · Title, Condition & Price
-            </p>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label htmlFor="sell-category" className="text-xs font-semibold text-[#2B241E]">
+                  Category *
+                </label>
+                <select
+                  id="sell-category"
+                  value={useCustomCategory ? '__other__' : category}
+                  onChange={(e) => handleCategorySelect(e.target.value)}
+                  className="mt-1.5 w-full rounded-xl border border-[#DDD3C4] bg-[#F7F3EC] px-3.5 py-2.5 text-sm text-[#2B241E] transition-colors focus:border-[#2F4A3A] focus:bg-[#FCF9F4]"
+                >
+                  {CATEGORIES.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.label}
+                    </option>
+                  ))}
+                  <option value="__other__">Other (enter your own)</option>
+                </select>
+              </div>
+
+              {useCustomCategory && (
+                <div>
+                  <label htmlFor="sell-custom-category" className="text-xs font-semibold text-[#2B241E]">
+                    Your category *
+                  </label>
+                  <input
+                    id="sell-custom-category"
+                    type="text"
+                    required
+                    maxLength={BLUEPRINT_LIMITS.maxDetailValue}
+                    value={customCategory}
+                    onChange={(e) => setCustomCategory(e.target.value)}
+                    placeholder="e.g., Musical Instruments, Sports Gear"
+                    className="mt-1.5 w-full rounded-xl border border-[#DDD3C4] bg-[#F7F3EC] px-4 py-2.5 text-sm text-[#2B241E] transition-colors focus:border-[#2F4A3A] focus:bg-[#FCF9F4]"
+                  />
+                </div>
+              )}
+            </div>
 
             <div>
               <label htmlFor="sell-title" className="text-xs font-semibold text-[#2B241E]">
@@ -279,7 +327,7 @@ export function SellListingView({
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="e.g., Casio fx-991EX Scientific Calculator"
-                className="mt-1.5 w-full rounded-xl border border-[#DDD3C4] bg-[#F4EFE6]/70 px-4 py-2.5 text-sm text-[#2B241E]"
+                className="mt-1.5 w-full rounded-xl border border-[#DDD3C4] bg-[#F7F3EC] px-4 py-2.5 text-sm text-[#2B241E] transition-colors focus:border-[#2F4A3A] focus:bg-[#FCF9F4]"
               />
             </div>
 
@@ -290,10 +338,9 @@ export function SellListingView({
                 </label>
                 <select
                   id="sell-condition"
-                  required
                   value={condition}
                   onChange={(e) => setCondition(e.target.value as ItemCondition)}
-                  className="mt-1.5 w-full rounded-xl border border-[#DDD3C4] bg-[#F4EFE6]/70 px-3.5 py-2.5 text-sm text-[#2B241E]"
+                  className="mt-1.5 w-full rounded-xl border border-[#DDD3C4] bg-[#F7F3EC] px-3.5 py-2.5 text-sm text-[#2B241E] transition-colors focus:border-[#2F4A3A] focus:bg-[#FCF9F4]"
                 >
                   <option value="New">New</option>
                   <option value="Like New">Like New</option>
@@ -310,7 +357,7 @@ export function SellListingView({
                   id="sell-spot"
                   value={campusLocation}
                   onChange={(e) => setCampusLocation(e.target.value)}
-                  className="mt-1.5 w-full rounded-xl border border-[#DDD3C4] bg-[#F4EFE6]/70 px-3.5 py-2.5 text-sm text-[#2B241E]"
+                  className="mt-1.5 w-full rounded-xl border border-[#DDD3C4] bg-[#F7F3EC] px-3.5 py-2.5 text-sm text-[#2B241E] transition-colors focus:border-[#2F4A3A] focus:bg-[#FCF9F4]"
                 >
                   {CAMPUS_PICKUP_SPOTS.map((spot) => (
                     <option key={spot} value={spot}>
@@ -325,43 +372,58 @@ export function SellListingView({
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label htmlFor="sell-price" className="text-xs font-semibold text-[#2B241E]">
-                  Asking price (₹) *
+                  Asking price *
                 </label>
-                <input
-                  id="sell-price"
-                  type="number"
-                  required
-                  min="1"
-                  max={BLUEPRINT_LIMITS.maxPrice}
-                  step="1"
-                  value={price}
-                  onChange={(e) => setPrice(e.target.value)}
-                  placeholder="650"
-                  className="mt-1.5 w-full rounded-xl border border-[#DDD3C4] bg-[#F4EFE6]/70 px-4 py-2.5 font-mono text-sm text-[#2B241E]"
-                />
+                <div className="relative mt-1.5">
+                  <span className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 font-mono text-sm font-semibold text-[#86786A]">
+                    ₹
+                  </span>
+                  <input
+                    id="sell-price"
+                    type="number"
+                    required
+                    min="1"
+                    max={BLUEPRINT_LIMITS.maxPrice}
+                    step="1"
+                    value={price}
+                    onChange={(e) => setPrice(e.target.value)}
+                    placeholder="650"
+                    className="w-full rounded-xl border border-[#DDD3C4] bg-[#F7F3EC] py-2.5 pr-4 pl-8 font-mono text-sm text-[#2B241E] tabular-nums transition-colors focus:border-[#2F4A3A] focus:bg-[#FCF9F4]"
+                  />
+                </div>
               </div>
               <div>
                 <label htmlFor="sell-orig" className="text-xs font-semibold text-[#2B241E]">
-                  Original MRP (optional)
+                  Original MRP <span className="font-normal text-[#86786A]">(optional)</span>
                 </label>
-                <input
-                  id="sell-orig"
-                  type="number"
-                  min="0"
-                  max={1000000}
-                  step="1"
-                  value={originalPrice}
-                  onChange={(e) => setOriginalPrice(e.target.value)}
-                  placeholder="1295"
-                  className="mt-1.5 w-full rounded-xl border border-[#DDD3C4] bg-[#F4EFE6]/70 px-4 py-2.5 font-mono text-sm text-[#2B241E]"
-                />
+                <div className="relative mt-1.5">
+                  <span className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 font-mono text-sm font-semibold text-[#86786A]">
+                    ₹
+                  </span>
+                  <input
+                    id="sell-orig"
+                    type="number"
+                    min="0"
+                    max={1000000}
+                    step="1"
+                    value={originalPrice}
+                    onChange={(e) => setOriginalPrice(e.target.value)}
+                    placeholder="1295"
+                    className="w-full rounded-xl border border-[#DDD3C4] bg-[#F7F3EC] py-2.5 pr-4 pl-8 font-mono text-sm text-[#2B241E] tabular-nums transition-colors focus:border-[#2F4A3A] focus:bg-[#FCF9F4]"
+                  />
+                </div>
               </div>
             </div>
 
             <div>
-              <label htmlFor="sell-desc" className="text-xs font-semibold text-[#2B241E]">
-                Condition description *
-              </label>
+              <div className="flex items-center justify-between">
+                <label htmlFor="sell-desc" className="text-xs font-semibold text-[#2B241E]">
+                  Condition description *
+                </label>
+                <span className="font-mono text-[11px] text-[#86786A] tabular-nums">
+                  {description.length}/{BLUEPRINT_LIMITS.maxDescription}
+                </span>
+              </div>
               <textarea
                 id="sell-desc"
                 required
@@ -371,15 +433,18 @@ export function SellListingView({
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="Share how long you used it, why you are passing it on, and any honest notes."
-                className="mt-1.5 w-full rounded-xl border border-[#DDD3C4] bg-[#F4EFE6]/70 px-4 py-2.5 text-sm text-[#2B241E]"
+                className="mt-1.5 w-full rounded-xl border border-[#DDD3C4] bg-[#F7F3EC] px-4 py-2.5 text-sm text-[#2B241E] transition-colors focus:border-[#2F4A3A] focus:bg-[#FCF9F4]"
               />
             </div>
           </div>
 
-          {/* 3. Category-Specific Specs */}
-          <div className="editorial-card p-5 sm:p-6">
-            <p className="text-xs font-semibold tracking-[0.1em] text-[#86786A] uppercase">
-              03 · {CATEGORY_LABELS[category]} Details
+          {/* 02. Category-Specific Specs */}
+          <div className="p-6 sm:p-8">
+            <h2 className="font-display text-lg font-semibold text-[#2B241E]">
+              02. {displayCategoryLabel} specifications
+            </h2>
+            <p className="mt-0.5 text-xs text-[#65594E]">
+              Helps fellow students compare edition, size, or model specs at a glance.
             </p>
             <div
               key={category}
@@ -400,7 +465,7 @@ export function SellListingView({
                         required={q.required}
                         value={details[q.key] ?? ''}
                         onChange={(e) => handleDetailChange(q.key, e.target.value)}
-                        className="mt-1.5 w-full rounded-xl border border-[#DDD3C4] bg-[#F4EFE6]/70 px-3.5 py-2.5 text-sm text-[#2B241E]"
+                        className="mt-1.5 w-full rounded-xl border border-[#DDD3C4] bg-[#F7F3EC] px-3.5 py-2.5 text-sm text-[#2B241E] transition-colors focus:border-[#2F4A3A] focus:bg-[#FCF9F4]"
                       >
                         <option value="">Select an option</option>
                         {q.options.map((opt) => (
@@ -418,7 +483,7 @@ export function SellListingView({
                         value={details[q.key] ?? ''}
                         onChange={(e) => handleDetailChange(q.key, e.target.value)}
                         placeholder={q.placeholder || ''}
-                        className="mt-1.5 w-full rounded-xl border border-[#DDD3C4] bg-[#F4EFE6]/70 px-4 py-2.5 text-sm text-[#2B241E]"
+                        className="mt-1.5 w-full rounded-xl border border-[#DDD3C4] bg-[#F7F3EC] px-4 py-2.5 text-sm text-[#2B241E] transition-colors focus:border-[#2F4A3A] focus:bg-[#FCF9F4]"
                       />
                     )}
                   </div>
@@ -427,18 +492,18 @@ export function SellListingView({
             </div>
           </div>
 
-          {/* 4. Photo Upload */}
-          <div className="editorial-card p-5 sm:p-6">
+          {/* 03. Product Photos */}
+          <div className="p-6 sm:p-8">
             <div className="flex items-center justify-between gap-2">
               <div>
-                <p className="text-xs font-semibold tracking-[0.1em] text-[#86786A] uppercase">
-                  04 · Product Photos *
-                </p>
-                <p className="mt-1 text-xs text-[#65594E]">
-                  Upload up to {MAX_PHOTOS} real photos. First photo is the cover.
+                <h2 className="font-display text-lg font-semibold text-[#2B241E]">
+                  03. Product photos *
+                </h2>
+                <p className="mt-0.5 text-xs text-[#65594E]">
+                  Upload up to {MAX_PHOTOS} real photos. Tap any photo to set it as your cover.
                 </p>
               </div>
-              <span className="font-mono text-xs text-[#86786A] tabular-nums">
+              <span className="font-mono text-xs font-semibold text-[#2F4A3A] tabular-nums">
                 {uploadedPhotos.length}/{MAX_PHOTOS}
               </span>
             </div>
@@ -468,30 +533,30 @@ export function SellListingView({
                   setDragActive(false);
                   if (e.dataTransfer.files) void processFiles(e.dataTransfer.files);
                 }}
-                className={`mt-4 flex h-32 w-full items-center justify-center gap-4 rounded-xl border-2 border-dashed px-5 text-left transition-all duration-200 sm:h-36 ${
+                className={`mt-4 flex h-36 w-full items-center justify-center gap-4 rounded-xl border-2 border-dashed px-5 text-left transition-all duration-200 ${
                   dragActive
-                    ? 'border-[#2F4A3A] bg-[#E9EFEA]/70'
-                    : 'border-[#C7B9A5] bg-[#F4EFE6]/65 hover:border-[#2F4A3A] hover:bg-[#E9EFEA]/45'
+                    ? 'border-[#2F4A3A] bg-[#E9EFEA]'
+                    : 'border-[#C7B9A5] bg-[#F7F3EC] hover:border-[#2F4A3A] hover:bg-[#E9EFEA]/55'
                 }`}
               >
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#DDD3C4] bg-[#FCF9F4] text-[#2F4A3A] shadow-sm">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[#DDD3C4] bg-[#FCF9F4] text-[#2F4A3A] shadow-sm">
                   <Upload className="h-4 w-4" />
                 </div>
                 <div>
                   <p className="text-sm font-semibold text-[#2B241E]">
-                    {uploadingPhotos ? 'Preparing photos...' : 'Choose or drop photos'}
+                    {uploadingPhotos ? 'Preparing photos...' : 'Choose or drop photos here'}
                   </p>
-                  <p className="mt-0.5 text-xs text-[#86786A]">
-                    JPG, PNG, or WebP · Max {MAX_PHOTOS} images
+                  <p className="mt-0.5 text-xs text-[#65594E]">
+                    JPG, PNG, or WebP · Natural daylight photos get replies faster
                   </p>
                 </div>
               </button>
             ) : (
-              <div className="mt-4 flex flex-wrap items-center gap-3">
+              <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
                 {uploadedPhotos.map((src, idx) => (
                   <div
                     key={`upload-${idx}`}
-                    className={`group relative h-20 w-20 overflow-hidden rounded-xl border-2 sm:h-24 sm:w-24 ${
+                    className={`group relative aspect-[4/3] overflow-hidden rounded-xl border-2 bg-[#ECE4D7] ${
                       idx === 0 ? 'border-[#2F4A3A]' : 'border-[#DDD3C4]'
                     }`}
                   >
@@ -508,7 +573,7 @@ export function SellListingView({
                       />
                     </button>
                     {idx === 0 && (
-                      <span className="pointer-events-none absolute bottom-1 left-1 inline-flex items-center gap-0.5 rounded bg-[#2B241E]/85 px-1.5 py-0.5 text-[9px] font-medium text-[#FCF9F4]">
+                      <span className="pointer-events-none absolute bottom-1.5 left-1.5 inline-flex items-center gap-0.5 rounded bg-[#2B241E]/85 px-1.5 py-0.5 text-[10px] font-medium text-[#FCF9F4]">
                         <Star className="h-2.5 w-2.5 fill-current" />
                         Cover
                       </span>
@@ -517,9 +582,9 @@ export function SellListingView({
                       type="button"
                       aria-label={`Remove photo ${idx + 1}`}
                       onClick={() => handleRemovePhoto(idx)}
-                      className="absolute top-1 right-1 inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#2B241E]/85 text-white hover:bg-[#8E352E]"
+                      className="absolute top-1.5 right-1.5 inline-flex h-6 w-6 items-center justify-center rounded-full bg-[#2B241E]/85 text-white hover:bg-[#8E352E]"
                     >
-                      <X className="h-3 w-3" />
+                      <X className="h-3.5 w-3.5" />
                     </button>
                   </div>
                 ))}
@@ -527,18 +592,18 @@ export function SellListingView({
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="flex h-20 w-20 flex-col items-center justify-center rounded-xl border border-dashed border-[#C7B9A5] bg-[#F4EFE6] text-[#65594E] transition-colors hover:border-[#2F4A3A] hover:text-[#2F4A3A] sm:h-24 sm:w-24"
+                    className="flex aspect-[4/3] flex-col items-center justify-center rounded-xl border-2 border-dashed border-[#C7B9A5] bg-[#F7F3EC] text-[#65594E] transition-colors hover:border-[#2F4A3A] hover:text-[#2F4A3A]"
                   >
-                    <ImagePlus className="h-4 w-4" />
-                    <span className="mt-1 text-[10px] font-medium">Add photo</span>
+                    <ImagePlus className="h-5 w-5" />
+                    <span className="mt-1.5 text-xs font-medium">Add photo</span>
                   </button>
                 )}
               </div>
             )}
           </div>
 
-          {/* 5. Offers & Submit */}
-          <div className="editorial-card p-5 sm:p-6">
+          {/* 04. Pricing Negotiation & Submit */}
+          <div className="space-y-5 p-6 sm:p-8">
             <ToggleSwitch
               id="sell-negotiable-toggle"
               checked={negotiable}
@@ -546,54 +611,65 @@ export function SellListingView({
               label="Open to fair offers in chat"
               description="Lets buyers propose a counter-offer inside private messaging."
             />
-            <p className="mt-3.5 border-t border-[#ECE4D7] pt-3.5 text-xs leading-relaxed text-[#65594E]">
-              Your phone number stays private. You can toggle the status between <strong>Available</strong> and <strong>Sold</strong> anytime in Account.
-            </p>
-          </div>
 
-          {error && (
-            <p className="rounded-xl border border-[#8E352E]/30 bg-[#8E352E]/6 px-4 py-3 text-xs font-medium text-[#8E352E]">
-              {error}
-            </p>
-          )}
+            {error && (
+              <p className="rounded-xl border border-[#8E352E]/30 bg-[#8E352E]/8 px-4 py-3 text-xs font-medium text-[#8E352E]">
+                {error}
+              </p>
+            )}
 
-          <div className="flex justify-end">
-            <button
-              type="submit"
-              disabled={submitting || uploadingPhotos}
-              className="btn-kinetic min-h-[46px] w-full rounded-xl bg-[#2F4A3A] px-8 py-3 text-sm font-semibold text-[#FCF9F4] hover:bg-[#23382C] disabled:opacity-50 sm:w-auto"
-            >
-              {submitting ? 'Publishing...' : 'Publish listing'}
-            </button>
+            <div className="flex flex-col items-start justify-between gap-4 border-t border-[#ECE4D7] pt-5 sm:flex-row sm:items-center">
+              <p className="flex items-center gap-1.5 text-xs text-[#65594E]">
+                <Lock className="h-3.5 w-3.5 shrink-0 text-[#2F4A3A]" />
+                <span>Your phone number stays hidden at all times.</span>
+              </p>
+              <button
+                type="submit"
+                disabled={submitting || uploadingPhotos}
+                className="btn-kinetic min-h-[46px] w-full whitespace-nowrap rounded-xl bg-[#2F4A3A] px-8 py-3 text-sm font-semibold text-[#FCF9F4] hover:bg-[#23382C] disabled:opacity-50 sm:w-auto"
+              >
+                {submitting ? 'Publishing...' : 'Publish listing'}
+              </button>
+            </div>
           </div>
         </form>
 
-        {/* Right 5 cols: Live Sticky Listing Preview Card */}
+        {/* Right 5 cols: Solid Sticky Live Listing Preview */}
         <aside className="space-y-5 lg:sticky lg:top-24 lg:col-span-5">
-          <div className="editorial-card p-5 sm:p-6">
-            <p className="text-xs font-semibold tracking-[0.12em] text-[#8C6A43] uppercase">
-              Live Card Preview
-            </p>
+          <div className="rounded-2xl border border-[#DDD3C4] bg-[#FCF9F4] p-5 shadow-[0_14px_32px_-20px_rgba(43,36,30,0.16)] sm:p-6">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold tracking-[0.12em] text-[#8C6A43] uppercase">
+                Live Shop Preview
+              </p>
+              <span className="text-xs font-medium text-[#65594E]">
+                How buyers see your card
+              </span>
+            </div>
 
-            <div className="mt-4 overflow-hidden rounded-2xl border border-[#DDD3C4] bg-[#FCF9F4]">
+            <div className="mt-4 overflow-hidden rounded-[18px] border border-[#DDD3C4] bg-[#FCF9F4] shadow-[0_10px_24px_-16px_rgba(43,36,30,0.18)]">
               <div className="p-3 pb-0">
-                <div className="aspect-[4/3] w-full overflow-hidden rounded-xl border border-[#ECE4D7] bg-[#ECE4D7]">
+                <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl border border-[#ECE4D7] bg-[#ECE4D7]">
                   <ProductMedia
                     imageKey={previewImageKey}
                     imageUrl={uploadedPhotos[0]}
                     alt={title || 'Listing preview'}
                     className="h-full w-full"
                   />
+                  {uploadedPhotos.length > 1 && (
+                    <span className="pointer-events-none absolute right-2.5 bottom-2.5 rounded-md bg-[#2B241E]/80 px-2 py-0.5 font-mono text-[11px] font-medium text-[#FCF9F4] tabular-nums">
+                      {uploadedPhotos.length} photos
+                    </span>
+                  )}
                 </div>
               </div>
-              <div className="p-4">
+              <div className="p-4 sm:p-5">
                 <div className="flex items-center justify-between text-xs text-[#65594E]">
                   <span>
-                    {CATEGORY_LABELS[category]} · {condition}
+                    {displayCategoryLabel} · {condition}
                   </span>
                   <span className="font-semibold text-[#2B5B3F]">Available</span>
                 </div>
-                <p className="mt-1.5 line-clamp-1 font-display text-lg font-semibold text-[#2B241E]">
+                <p className="mt-2 line-clamp-1 font-display text-lg font-semibold text-[#2B241E]">
                   {title.trim() || 'Your item title will appear here'}
                 </p>
                 <div className="mt-1 flex items-center gap-1.5 text-xs text-[#86786A]">
@@ -604,7 +680,7 @@ export function SellListingView({
                     {campusLocation}
                   </span>
                 </div>
-                <div className="mt-3 flex items-baseline justify-between border-t border-[#ECE4D7] pt-3">
+                <div className="mt-3.5 flex items-baseline justify-between border-t border-[#ECE4D7] pt-3">
                   <div className="flex items-baseline gap-2">
                     <span className="font-mono text-base font-semibold tabular-nums text-[#2B241E]">
                       {Number.isFinite(parsedPreviewPrice) && parsedPreviewPrice > 0
@@ -618,9 +694,13 @@ export function SellListingView({
                         </span>
                       )}
                   </div>
-                  {negotiable && (
+                  {previewSavings >= 10 ? (
+                    <span className="font-mono text-[11px] font-medium text-[#2F4A3A] tabular-nums">
+                      {previewSavings}% off MRP
+                    </span>
+                  ) : negotiable ? (
                     <span className="text-[11px] text-[#86786A]">Open to offers</span>
-                  )}
+                  ) : null}
                 </div>
               </div>
             </div>
@@ -638,24 +718,24 @@ export function SellListingView({
                 </dl>
               </div>
             )}
-          </div>
 
-          <div className="rounded-2xl border border-[#DDD3C4] bg-[#F4EFE6]/85 p-5">
-            <p className="text-xs font-semibold text-[#2B241E]">Before you publish</p>
-            <ul className="mt-3 space-y-2 text-xs text-[#65594E]">
-              <li className="flex items-start gap-2">
-                <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#2F4A3A]" />
-                <span>Clear daylight photos build trust quickly.</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#2F4A3A]" />
-                <span>Mention any wear or missing accessories upfront.</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#2F4A3A]" />
-                <span>Keep handoffs at public campus spots during daytime.</span>
-              </li>
-            </ul>
+            <div className="mt-5 border-t border-[#ECE4D7] pt-4">
+              <p className="text-xs font-semibold text-[#2B241E]">Before you publish</p>
+              <ul className="mt-2.5 space-y-2 text-xs text-[#65594E]">
+                <li className="flex items-start gap-2">
+                  <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#2F4A3A]" />
+                  <span>Clear daylight photos build trust quickly.</span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#2F4A3A]" />
+                  <span>Mention any wear or missing accessories upfront.</span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#2F4A3A]" />
+                  <span>Toggle Available or Sold anytime from Account.</span>
+                </li>
+              </ul>
+            </div>
           </div>
         </aside>
       </div>
