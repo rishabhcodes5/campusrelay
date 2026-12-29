@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import {
   createUserWithEmailAndPassword,
+  sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
@@ -91,6 +92,7 @@ export function LoginView({
   const [showPassword, setShowPassword] = useState(false);
 
   // Email OTP verification state (signup)
+  const [otpConfigured, setOtpConfigured] = useState<boolean | null>(null);
   const [otpSent, setOtpSent] = useState(false);
   const [otpCode, setOtpCode] = useState('');
   const [resendCooldown, setResendCooldown] = useState(0);
@@ -99,6 +101,21 @@ export function LoginView({
   const [error, setError] = useState('');
   const [providerDisabled, setProviderDisabled] = useState(false);
   const [notice, setNotice] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/auth/email-otp/status')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { configured?: boolean } | null) => {
+        if (active) setOtpConfigured(Boolean(data?.configured));
+      })
+      .catch(() => {
+        if (active) setOtpConfigured(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -195,9 +212,17 @@ export function LoginView({
       });
       const data = (await response.json().catch(() => ({}))) as {
         sent?: boolean;
+        configured?: boolean;
         error?: string;
         cooldownSeconds?: number;
       };
+      if (data.configured === false || response.status === 503) {
+        setOtpConfigured(false);
+        setNotice(
+          'Click "Create Account & Verify Email" below to receive a real verification link directly in your inbox.'
+        );
+        return;
+      }
       if (!response.ok || !data.sent) {
         setError(data.error || 'Could not send OTP to that email address.');
         if (typeof data.cooldownSeconds === 'number' && data.cooldownSeconds > 0) {
@@ -255,7 +280,56 @@ export function LoginView({
       return;
     }
 
-    // Signup step 1: send OTP to email
+    // If custom SMTP/Resend OTP secrets are not configured, use Firebase's built-in real email verification immediately
+    if (otpConfigured === false) {
+      const validationErr = validateSignupFields();
+      if (validationErr) {
+        setError(validationErr);
+        return;
+      }
+
+      setBusy(true);
+      setError('');
+      setProviderDisabled(false);
+      setNotice('');
+      try {
+        const cleanName = fullName.trim().slice(0, BLUEPRINT_LIMITS.maxDisplayName);
+        const cleanDept = department.trim().slice(0, 80);
+        const cleanYear = campusYear.trim().slice(0, 32);
+        const cleanCollege = collegeName.trim().slice(0, BLUEPRINT_LIMITS.maxCollegeName);
+
+        const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
+        try {
+          await updateProfile(credential.user, { displayName: cleanName });
+        } catch {
+          // Profile name is still persisted in Firestore below
+        }
+        const syncResult = await syncUserProfileToFirestore(credential.user, {
+          preferredName: cleanName,
+          major: cleanDept,
+          campusYear: cleanYear,
+          collegeName: cleanCollege,
+          updateIfExists: true,
+        });
+        if (syncResult.profile) {
+          onProfileSaved?.(syncResult.profile);
+        }
+        try {
+          await sendEmailVerification(credential.user);
+          onAuthSuccess?.(`Account created. Verification email sent to ${email.trim()}.`);
+        } catch {
+          onAuthSuccess?.('Account created. You can resend the verification email from Account.');
+        }
+      } catch (err) {
+        setProviderDisabled(isOperationDisabledError(err));
+        setError(formatAuthErrorMessage(err, 'email'));
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
+    // Signup step 1: send 6-digit OTP to email (when SMTP/Resend is configured)
     if (!otpSent) {
       await requestEmailOtp();
       return;
@@ -618,6 +692,12 @@ export function LoginView({
             </div>
           )}
 
+          {emailMode === 'signup' && otpConfigured === false && (
+            <p className="rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] px-3.5 py-2.5 text-[11px] leading-relaxed text-[#65594E]">
+              We will send a real verification link straight to your email inbox right after you create your account.
+            </p>
+          )}
+
           <RippleButton
             type="submit"
             disabled={busy}
@@ -629,9 +709,11 @@ export function LoginView({
               <>
                 {emailMode === 'signin'
                   ? 'Sign in with Email'
-                  : otpSent
-                    ? 'Verify OTP & Create Account'
-                    : 'Send OTP'}
+                  : otpConfigured === false
+                    ? 'Create Account & Verify Email'
+                    : otpSent
+                      ? 'Verify OTP & Create Account'
+                      : 'Send OTP'}
                 <ArrowRight className="h-4 w-4" />
               </>
             )}

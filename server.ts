@@ -31,7 +31,7 @@ const OTP_SIGNING_SECRET =
 
 const RESEND_API_KEY = (process.env.RESEND_API_KEY || '').trim();
 const SMTP_USER = (process.env.SMTP_USER || '').trim();
-const SMTP_PASS = (process.env.SMTP_PASS || '').trim();
+const SMTP_PASS = (process.env.SMTP_PASS || '').replace(/\s+/g, '');
 const SMTP_HOST = (process.env.SMTP_HOST || 'smtp.gmail.com').trim();
 const SMTP_PORT = Number(process.env.SMTP_PORT) || 465;
 const EMAIL_FROM = (
