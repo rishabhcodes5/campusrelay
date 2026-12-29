@@ -190,9 +190,28 @@ export function LoginView({
     try {
       const response = await fetch('/api/auth/email-otp/send', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
         body: JSON.stringify({ email: email.trim().toLowerCase() }),
       });
+      const contentType = response.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        if (response.status === 404 || response.status === 405) {
+          setError(
+            'The OTP email service is not active on this link yet. Please open the latest published app link or refresh and try again.'
+          );
+          return;
+        }
+        if (response.status === 502 || response.status === 504) {
+          setError('The email server took too long to respond. Please try again in a moment.');
+          return;
+        }
+        setError('Please refresh this page and try sending the OTP again.');
+        return;
+      }
       const data = (await response.json().catch(() => ({}))) as {
         sent?: boolean;
         error?: string;
@@ -280,12 +299,22 @@ export function LoginView({
     try {
       const verifyResp = await fetch('/api/auth/email-otp/verify', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
         body: JSON.stringify({
           email: email.trim().toLowerCase(),
           code: cleanOtp,
         }),
       });
+      const verifyType = verifyResp.headers.get('content-type') || '';
+      if (!verifyType.includes('application/json')) {
+        setError('Verification service did not respond properly. Please refresh this page and try again.');
+        setBusy(false);
+        return;
+      }
       const verifyData = (await verifyResp.json().catch(() => ({}))) as {
         verified?: boolean;
         error?: string;

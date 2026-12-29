@@ -29,20 +29,35 @@ const OTP_SIGNING_SECRET =
     ? process.env.OTP_SIGNING_SECRET
     : crypto.randomBytes(32).toString('hex');
 
-const RESEND_API_KEY = (process.env.RESEND_API_KEY || '').trim();
-const SMTP_USER = (process.env.SMTP_USER || '').trim();
-const SMTP_PASS = (process.env.SMTP_PASS || '').replace(/\s+/g, '');
-const SMTP_HOST = (process.env.SMTP_HOST || 'smtp.gmail.com').trim();
-const SMTP_PORT = Number(process.env.SMTP_PORT) || 465;
-const EMAIL_FROM = (
-  process.env.EMAIL_FROM ||
-  (SMTP_USER ? `CampusRelay <${SMTP_USER}>` : 'CampusRelay <onboarding@resend.dev>')
-).trim();
+function cleanEnv(val: string | undefined): string {
+  return (val || '').trim().replace(/^["']+|["']+$/g, '').trim();
+}
+
+function getEmailConfig() {
+  const resendApiKey = cleanEnv(process.env.RESEND_API_KEY);
+  const smtpUser = cleanEnv(process.env.SMTP_USER);
+  const smtpPass = cleanEnv(process.env.SMTP_PASS).replace(/\s+/g, '');
+  const smtpHost = cleanEnv(process.env.SMTP_HOST) || 'smtp.gmail.com';
+  const smtpPort = Number(cleanEnv(process.env.SMTP_PORT).replace(/[^\d]/g, '')) || 465;
+  const rawFrom = cleanEnv(process.env.EMAIL_FROM);
+  const emailFrom =
+    rawFrom && rawFrom.includes('@')
+      ? rawFrom
+      : smtpUser
+        ? `CampusRelay <${smtpUser}>`
+        : 'CampusRelay <onboarding@resend.dev>';
+
+  const provider: 'resend' | 'smtp' | 'none' = resendApiKey
+    ? 'resend'
+    : smtpUser && smtpPass
+      ? 'smtp'
+      : 'none';
+
+  return { provider, resendApiKey, smtpUser, smtpPass, smtpHost, smtpPort, emailFrom };
+}
 
 function getEmailProvider(): 'resend' | 'smtp' | 'none' {
-  if (RESEND_API_KEY) return 'resend';
-  if (SMTP_USER && SMTP_PASS) return 'smtp';
-  return 'none';
+  return getEmailConfig().provider;
 }
 
 const EMAIL_PATTERN = /^[a-zA-Z0-9._%+-]{1,64}@[a-zA-Z0-9.-]{1,120}\.[a-zA-Z]{2,24}$/;
@@ -95,8 +110,32 @@ function pruneOtpStore(now: number): void {
   }
 }
 
+async function sendWithSmtp(
+  host: string,
+  port: number,
+  user: string,
+  pass: string,
+  from: string,
+  to: string,
+  subject: string,
+  text: string,
+  html: string
+): Promise<void> {
+  const transporter = nodemailer.createTransport({
+    host,
+    port,
+    secure: port === 465,
+    requireTLS: port === 587,
+    auth: { user, pass },
+    connectionTimeout: 8000,
+    greetingTimeout: 8000,
+    socketTimeout: 10000,
+  });
+  await transporter.sendMail({ from, to, subject, text, html });
+}
+
 async function sendOtpEmail(recipientEmail: string, code: string): Promise<void> {
-  const provider = getEmailProvider();
+  const cfg = getEmailConfig();
   const subject = `${code} is your CampusRelay verification code`;
   const textBody = `Your CampusRelay email verification code is ${code}.\n\nThis code expires in 10 minutes. If you did not request this, you can safely ignore this email.`;
   const htmlBody = [
@@ -111,15 +150,15 @@ async function sendOtpEmail(recipientEmail: string, code: string): Promise<void>
     '</div>',
   ].join('');
 
-  if (provider === 'resend') {
+  if (cfg.provider === 'resend') {
     const resp = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${RESEND_API_KEY}`,
+        Authorization: `Bearer ${cfg.resendApiKey}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        from: EMAIL_FROM,
+        from: cfg.emailFrom,
         to: [recipientEmail],
         subject,
         text: textBody,
@@ -132,24 +171,46 @@ async function sendOtpEmail(recipientEmail: string, code: string): Promise<void>
     return;
   }
 
-  if (provider === 'smtp') {
-    const transporter = nodemailer.createTransport({
-      host: SMTP_HOST,
-      port: SMTP_PORT,
-      secure: SMTP_PORT === 465,
-      auth: {
-        user: SMTP_USER,
-        pass: SMTP_PASS,
-      },
-    });
-    await transporter.sendMail({
-      from: EMAIL_FROM,
-      to: recipientEmail,
-      subject,
-      text: textBody,
-      html: htmlBody,
-    });
-    return;
+  if (cfg.provider === 'smtp') {
+    try {
+      await sendWithSmtp(
+        cfg.smtpHost,
+        cfg.smtpPort,
+        cfg.smtpUser,
+        cfg.smtpPass,
+        cfg.emailFrom,
+        recipientEmail,
+        subject,
+        textBody,
+        htmlBody
+      );
+      return;
+    } catch (err) {
+      const codeStr =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code || '')
+          : '';
+      const isConnIssue =
+        codeStr === 'ETIMEDOUT' ||
+        codeStr === 'ECONNECTION' ||
+        codeStr === 'ESOCKET' ||
+        codeStr === 'ECONNREFUSED';
+      if (isConnIssue && cfg.smtpHost.includes('gmail') && cfg.smtpPort !== 587) {
+        await sendWithSmtp(
+          cfg.smtpHost,
+          587,
+          cfg.smtpUser,
+          cfg.smtpPass,
+          cfg.emailFrom,
+          recipientEmail,
+          subject,
+          textBody,
+          htmlBody
+        );
+        return;
+      }
+      throw err;
+    }
   }
 
   throw new Error('EMAIL_PROVIDER_NOT_CONFIGURED');
@@ -343,6 +404,18 @@ app.post('/api/auth/email-otp/send', async (req: Request, res: Response) => {
       res.status(502).json({
         error:
           'Gmail rejected the SMTP login. Double-check SMTP_USER and make sure SMTP_PASS is a valid 16-letter Gmail App Password (not your regular password).',
+      });
+      return;
+    }
+    if (errCode === 'ETIMEDOUT' || errCode === 'ECONNECTION' || errCode === 'ESOCKET' || errCode === 'ECONNREFUSED') {
+      res.status(504).json({
+        error: 'Could not reach the email server in time. Please try again in a moment.',
+      });
+      return;
+    }
+    if (/550|recipient|address rejected/i.test(rawMsg)) {
+      res.status(400).json({
+        error: 'That email address could not receive the OTP. Please double-check for typos and try again.',
       });
       return;
     }
@@ -681,11 +754,29 @@ app.post('/api/payments/confirm', async (req: Request, res: Response) => {
   }
 });
 
+// Ensure API routes always return JSON on 404 or unexpected errors
+app.use('/api', (_req: Request, res: Response) => {
+  res.status(404).json({ error: 'API route not found.' });
+});
+
+app.use((err: unknown, req: Request, res: Response, next: (e?: unknown) => void) => {
+  if (req.originalUrl.startsWith('/api/')) {
+    console.error('API error:', err instanceof Error ? err.message : 'Unknown error');
+    res.status(400).json({ error: 'Invalid request. Please refresh and try again.' });
+    return;
+  }
+  next(err);
+});
+
 async function startServer() {
   if (IS_PROD) {
     const distDir = path.resolve(__dirname, 'dist');
     app.use(express.static(distDir));
-    app.get('*', (_req: Request, res: Response) => {
+    app.get('*', (req: Request, res: Response) => {
+      if (req.originalUrl.startsWith('/api/')) {
+        res.status(404).json({ error: 'API route not found.' });
+        return;
+      }
       res.sendFile(path.join(distDir, 'index.html'));
     });
   } else {
