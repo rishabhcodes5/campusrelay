@@ -205,11 +205,17 @@ export function LoginView({
           );
           return;
         }
+        if (response.status === 401 || response.status === 403) {
+          setError(
+            'Your browser session expired on this link. Please refresh the page and click Send OTP again.'
+          );
+          return;
+        }
         if (response.status === 502 || response.status === 504) {
           setError('The email server took too long to respond. Please try again in a moment.');
           return;
         }
-        setError('Please refresh this page and try sending the OTP again.');
+        setError(`Could not reach the OTP email service (HTTP ${response.status}). Please refresh this page and try again.`);
         return;
       }
       const data = (await response.json().catch(() => ({}))) as {
@@ -228,7 +234,9 @@ export function LoginView({
       setOtpSent(true);
       setOtpCode('');
       setResendCooldown(typeof data.cooldownSeconds === 'number' ? data.cooldownSeconds : 45);
-      setNotice(`We sent a 6-digit OTP to ${email.trim()}. Enter it below to verify your email.`);
+      setNotice(
+        `We sent a 6-digit OTP to ${email.trim()}. Check your inbox (and Spam/Promotions folder), then enter it below.`
+      );
     } catch {
       setError('Unable to reach the verification server. Please check your connection and try again.');
     } finally {

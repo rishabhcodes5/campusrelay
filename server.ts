@@ -40,24 +40,50 @@ function getEmailConfig() {
   const smtpHost = cleanEnv(process.env.SMTP_HOST) || 'smtp.gmail.com';
   const smtpPort = Number(cleanEnv(process.env.SMTP_PORT).replace(/[^\d]/g, '')) || 465;
   const rawFrom = cleanEnv(process.env.EMAIL_FROM);
-  const emailFrom =
-    rawFrom && rawFrom.includes('@')
+  const hasSmtp = Boolean(smtpUser && smtpPass);
+  const hasResend = Boolean(resendApiKey);
+  const isGmailSmtp = /gmail\.com|googlemail\.com/i.test(smtpHost);
+
+  const resendFrom =
+    rawFrom && rawFrom.includes('@') ? rawFrom : 'CampusRelay <onboarding@resend.dev>';
+  const isResendSandbox = /onboarding@resend\.dev/i.test(resendFrom);
+
+  // On Gmail SMTP, sending From a mismatched address (like onboarding@resend.dev)
+  // causes rejections or spam filtering for other recipients.
+  const smtpFrom =
+    rawFrom &&
+    rawFrom.includes('@') &&
+    (!isGmailSmtp || (smtpUser && rawFrom.toLowerCase().includes(smtpUser.toLowerCase())))
       ? rawFrom
       : smtpUser
         ? `CampusRelay <${smtpUser}>`
-        : 'CampusRelay <onboarding@resend.dev>';
+        : resendFrom;
 
-  const provider: 'resend' | 'smtp' | 'none' = resendApiKey
-    ? 'resend'
-    : smtpUser && smtpPass
-      ? 'smtp'
-      : 'none';
+  // Prefer SMTP over Resend's sandbox sender because onboarding@resend.dev can only
+  // deliver to the Resend account owner's own email address.
+  const provider: 'resend' | 'smtp' | 'none' =
+    hasResend && !isResendSandbox
+      ? 'resend'
+      : hasSmtp
+        ? 'smtp'
+        : hasResend
+          ? 'resend'
+          : 'none';
 
-  return { provider, resendApiKey, smtpUser, smtpPass, smtpHost, smtpPort, emailFrom };
-}
-
-function getEmailProvider(): 'resend' | 'smtp' | 'none' {
-  return getEmailConfig().provider;
+  return {
+    provider,
+    hasSmtp,
+    hasResend,
+    resendApiKey,
+    resendFrom,
+    isResendSandbox,
+    smtpUser,
+    smtpPass,
+    smtpHost,
+    smtpPort,
+    smtpFrom,
+    isGmailSmtp,
+  };
 }
 
 const EMAIL_PATTERN = /^[a-zA-Z0-9._%+-]{1,64}@[a-zA-Z0-9.-]{1,120}\.[a-zA-Z]{2,24}$/;
@@ -66,7 +92,7 @@ const OTP_COOLDOWN_MS = 45 * 1000;
 const OTP_RATE_WINDOW_MS = 15 * 60 * 1000;
 const OTP_MAX_ATTEMPTS = 5;
 const OTP_MAX_SENDS_PER_EMAIL = 6;
-const OTP_MAX_SENDS_PER_IP = 12;
+const OTP_MAX_SENDS_PER_IP = 30;
 
 interface OtpRecord {
   email: string;
@@ -127,11 +153,118 @@ async function sendWithSmtp(
     secure: port === 465,
     requireTLS: port === 587,
     auth: { user, pass },
+    tls: { minVersion: 'TLSv1.2' },
     connectionTimeout: 8000,
     greetingTimeout: 8000,
     socketTimeout: 10000,
   });
-  await transporter.sendMail({ from, to, subject, text, html });
+  const info = await transporter.sendMail({
+    from,
+    replyTo: user,
+    to,
+    subject,
+    text,
+    html,
+  });
+  const acceptedCount = Array.isArray(info.accepted) ? info.accepted.length : 0;
+  const rejectedList = Array.isArray(info.rejected) ? info.rejected.map(String) : [];
+  if (acceptedCount === 0 || rejectedList.some((r) => r.toLowerCase() === to.toLowerCase())) {
+    console.error('SMTP recipient rejected:', {
+      acceptedCount,
+      rejectedCount: rejectedList.length,
+    });
+    const rejErr = new Error('550 recipient address rejected by mail server.');
+    (rejErr as { code?: string }).code = 'ERECIPIENT';
+    throw rejErr;
+  }
+}
+
+async function sendViaResend(
+  apiKey: string,
+  from: string,
+  to: string,
+  subject: string,
+  text: string,
+  html: string
+): Promise<void> {
+  const resp = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      from,
+      to: [to],
+      subject,
+      text,
+      html,
+    }),
+  });
+  if (!resp.ok) {
+    const errBody = (await resp.json().catch(() => ({}))) as {
+      message?: string;
+      name?: string;
+    };
+    const detail = typeof errBody.message === 'string' ? errBody.message : '';
+    const isOwnerOnlyLimit =
+      resp.status === 403 ||
+      /only send testing emails|verify a domain/i.test(detail);
+    const err = new Error(
+      isOwnerOnlyLimit
+        ? 'RESEND_OWNER_ONLY_RESTRICTION'
+        : `Email provider rejected delivery (${resp.status}).`
+    );
+    (err as { code?: string }).code = isOwnerOnlyLimit ? 'RESEND_OWNER_ONLY' : 'RESEND_ERROR';
+    throw err;
+  }
+}
+
+async function sendViaSmtpWithFallback(
+  cfg: ReturnType<typeof getEmailConfig>,
+  recipientEmail: string,
+  subject: string,
+  textBody: string,
+  htmlBody: string
+): Promise<void> {
+  try {
+    await sendWithSmtp(
+      cfg.smtpHost,
+      cfg.smtpPort,
+      cfg.smtpUser,
+      cfg.smtpPass,
+      cfg.smtpFrom,
+      recipientEmail,
+      subject,
+      textBody,
+      htmlBody
+    );
+  } catch (err) {
+    const codeStr =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code || '')
+        : '';
+    const isConnIssue =
+      codeStr === 'ETIMEDOUT' ||
+      codeStr === 'ECONNECTION' ||
+      codeStr === 'ESOCKET' ||
+      codeStr === 'ECONNREFUSED';
+    if (isConnIssue && cfg.isGmailSmtp && cfg.smtpPort !== 587) {
+      await sendWithSmtp(
+        cfg.smtpHost,
+        587,
+        cfg.smtpUser,
+        cfg.smtpPass,
+        cfg.smtpFrom,
+        recipientEmail,
+        subject,
+        textBody,
+        htmlBody
+      );
+      return;
+    }
+    throw err;
+  }
 }
 
 async function sendOtpEmail(recipientEmail: string, code: string): Promise<void> {
@@ -151,34 +284,10 @@ async function sendOtpEmail(recipientEmail: string, code: string): Promise<void>
   ].join('');
 
   if (cfg.provider === 'resend') {
-    const resp = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${cfg.resendApiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        from: cfg.emailFrom,
-        to: [recipientEmail],
-        subject,
-        text: textBody,
-        html: htmlBody,
-      }),
-    });
-    if (!resp.ok) {
-      throw new Error(`Email provider rejected delivery (${resp.status}).`);
-    }
-    return;
-  }
-
-  if (cfg.provider === 'smtp') {
     try {
-      await sendWithSmtp(
-        cfg.smtpHost,
-        cfg.smtpPort,
-        cfg.smtpUser,
-        cfg.smtpPass,
-        cfg.emailFrom,
+      await sendViaResend(
+        cfg.resendApiKey,
+        cfg.resendFrom,
         recipientEmail,
         subject,
         textBody,
@@ -186,31 +295,17 @@ async function sendOtpEmail(recipientEmail: string, code: string): Promise<void>
       );
       return;
     } catch (err) {
-      const codeStr =
-        typeof err === 'object' && err !== null && 'code' in err
-          ? String((err as { code?: unknown }).code || '')
-          : '';
-      const isConnIssue =
-        codeStr === 'ETIMEDOUT' ||
-        codeStr === 'ECONNECTION' ||
-        codeStr === 'ESOCKET' ||
-        codeStr === 'ECONNREFUSED';
-      if (isConnIssue && cfg.smtpHost.includes('gmail') && cfg.smtpPort !== 587) {
-        await sendWithSmtp(
-          cfg.smtpHost,
-          587,
-          cfg.smtpUser,
-          cfg.smtpPass,
-          cfg.emailFrom,
-          recipientEmail,
-          subject,
-          textBody,
-          htmlBody
-        );
+      if (cfg.hasSmtp) {
+        await sendViaSmtpWithFallback(cfg, recipientEmail, subject, textBody, htmlBody);
         return;
       }
       throw err;
     }
+  }
+
+  if (cfg.provider === 'smtp') {
+    await sendViaSmtpWithFallback(cfg, recipientEmail, subject, textBody, htmlBody);
+    return;
   }
 
   throw new Error('EMAIL_PROVIDER_NOT_CONFIGURED');
@@ -343,10 +438,12 @@ app.disable('x-powered-by');
 app.use(express.json({ limit: '128kb' }));
 
 app.get('/api/auth/email-otp/status', (_req: Request, res: Response) => {
-  const provider = getEmailProvider();
+  const cfg = getEmailConfig();
   res.json({
-    configured: provider !== 'none',
-    provider,
+    configured: cfg.provider !== 'none',
+    provider: cfg.provider,
+    canSendToAnyEmail:
+      cfg.provider === 'smtp' || (cfg.provider === 'resend' && !cfg.isResendSandbox),
   });
 });
 
@@ -354,19 +451,19 @@ app.post('/api/auth/email-otp/send', async (req: Request, res: Response) => {
   const now = Date.now();
   pruneOtpStore(now);
 
-  const body = req.body as Record<string, unknown>;
+  const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
   const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
   if (!email || email.length > 160 || /[\r\n]/.test(email) || !EMAIL_PATTERN.test(email)) {
     res.status(400).json({ error: 'Please enter a valid email address.' });
     return;
   }
 
-  const provider = getEmailProvider();
-  if (provider === 'none') {
+  const cfg = getEmailConfig();
+  if (cfg.provider === 'none') {
     res.status(503).json({
       configured: false,
       error:
-        'Email OTP delivery is not configured yet. Add RESEND_API_KEY (or SMTP_USER and SMTP_PASS) in Settings → Secrets to send real verification codes.',
+        'Email OTP delivery is not configured on this link yet. Add SMTP_USER and SMTP_PASS (or a verified Resend domain key) in Settings → Secrets and re-share the app.',
     });
     return;
   }
@@ -400,6 +497,13 @@ app.post('/api/auth/email-otp/send', async (req: Request, res: Response) => {
         ? String((err as { code?: unknown }).code || '')
         : '';
     console.error('OTP email delivery failed:', errCode || rawMsg || 'Unknown error');
+    if (errCode === 'RESEND_OWNER_ONLY') {
+      res.status(403).json({
+        error:
+          'Resend is in testing mode and only allows sending to the account owner email. Verify a domain in Resend or use Gmail SMTP (SMTP_USER + SMTP_PASS) so anyone can receive OTPs.',
+      });
+      return;
+    }
     if (errCode === 'EAUTH' || /535|invalid login|username and password not accepted/i.test(rawMsg)) {
       res.status(502).json({
         error:
@@ -413,7 +517,7 @@ app.post('/api/auth/email-otp/send', async (req: Request, res: Response) => {
       });
       return;
     }
-    if (/550|recipient|address rejected/i.test(rawMsg)) {
+    if (errCode === 'ERECIPIENT' || /550|recipient|address rejected/i.test(rawMsg)) {
       res.status(400).json({
         error: 'That email address could not receive the OTP. Please double-check for typos and try again.',
       });
@@ -446,7 +550,7 @@ app.post('/api/auth/email-otp/send', async (req: Request, res: Response) => {
 
 app.post('/api/auth/email-otp/verify', (req: Request, res: Response) => {
   const now = Date.now();
-  const body = req.body as Record<string, unknown>;
+  const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
   const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
   const code = typeof body.code === 'string' ? body.code.replace(/\D/g, '') : '';
 
