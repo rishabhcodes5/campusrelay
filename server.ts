@@ -333,7 +333,19 @@ app.post('/api/auth/email-otp/send', async (req: Request, res: Response) => {
   try {
     await sendOtpEmail(email, code);
   } catch (err) {
-    console.error('OTP email delivery failed:', err instanceof Error ? err.message : 'Unknown error');
+    const rawMsg = err instanceof Error ? err.message : '';
+    const errCode =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code || '')
+        : '';
+    console.error('OTP email delivery failed:', errCode || rawMsg || 'Unknown error');
+    if (errCode === 'EAUTH' || /535|invalid login|username and password not accepted/i.test(rawMsg)) {
+      res.status(502).json({
+        error:
+          'Gmail rejected the SMTP login. Double-check SMTP_USER and make sure SMTP_PASS is a valid 16-letter Gmail App Password (not your regular password).',
+      });
+      return;
+    }
     res.status(502).json({
       error: 'Could not send the verification email right now. Please check your email settings and try again.',
     });

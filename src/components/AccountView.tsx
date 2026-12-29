@@ -4,13 +4,11 @@ import {
   Bell,
   Heart,
   LogOut,
-  Mail,
   MessageSquare,
   Package,
   ShoppingBag,
   Trash2,
 } from 'lucide-react';
-import { sendEmailVerification } from 'firebase/auth';
 import type { User } from 'firebase/auth';
 import {
   collection,
@@ -96,10 +94,6 @@ export function AccountView({
   const [phone, setPhone] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileNotice, setProfileNotice] = useState('');
-  const [emailVerifiedState, setEmailVerifiedState] = useState(false);
-  const [verifyBusy, setVerifyBusy] = useState(false);
-  const [verifyNotice, setVerifyNotice] = useState('');
-  const [verifyCooldown, setVerifyCooldown] = useState(0);
 
   useEffect(() => {
     setDisplayName(profile?.displayName || user?.displayName || '');
@@ -107,48 +101,7 @@ export function AccountView({
     setCampusYear(profile?.campusYear || '');
     setCollegeName(profile?.collegeName || '');
     setPhone(profile?.phone || user?.phoneNumber || '');
-    setEmailVerifiedState(Boolean(user?.emailVerified));
   }, [profile, user]);
-
-  useEffect(() => {
-    if (verifyCooldown <= 0) return;
-    const t = window.setTimeout(() => setVerifyCooldown((prev) => Math.max(0, prev - 1)), 1000);
-    return () => window.clearTimeout(t);
-  }, [verifyCooldown]);
-
-  const handleResendVerification = async () => {
-    if (!user) return;
-    setVerifyBusy(true);
-    setVerifyNotice('');
-    try {
-      await sendEmailVerification(user);
-      setVerifyCooldown(45);
-      setVerifyNotice(`Verification link sent to ${user.email}. Check your inbox and spam folder.`);
-    } catch {
-      setVerifyNotice('Could not send right now. Please wait a moment and try again.');
-    } finally {
-      setVerifyBusy(false);
-    }
-  };
-
-  const handleCheckVerification = async () => {
-    if (!user) return;
-    setVerifyBusy(true);
-    setVerifyNotice('');
-    try {
-      await user.reload();
-      if (user.emailVerified) {
-        setEmailVerifiedState(true);
-        setVerifyNotice('Email verified.');
-      } else {
-        setVerifyNotice('Not verified yet. Open the link in your email inbox, then check again.');
-      }
-    } catch {
-      setVerifyNotice('Could not refresh status right now. Please try again.');
-    } finally {
-      setVerifyBusy(false);
-    }
-  };
 
   useEffect(() => {
     if (!user) {
@@ -289,41 +242,6 @@ export function AccountView({
             Sign out
           </button>
         </div>
-
-        {!emailVerifiedState && user.email && user.providerData.some((p) => p.providerId === 'password') && (
-          <div className="mt-5 flex flex-col gap-3 rounded-2xl border border-[#E0CEAF] bg-[#F8F1E3] p-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-start gap-3">
-              <Mail className="mt-0.5 h-4 w-4 shrink-0 text-[#8C6A43]" />
-              <div>
-                <p className="text-sm font-semibold text-[#2B241E]">Verify your email address</p>
-                <p className="mt-0.5 text-xs text-[#65594E]">
-                  Open the verification link sent to <span className="font-medium text-[#2B241E]">{user.email}</span> (check Spam too).
-                </p>
-                {verifyNotice && (
-                  <p className="mt-1.5 text-xs font-medium text-[#2F4A3A]">{verifyNotice}</p>
-                )}
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <button
-                type="button"
-                disabled={verifyBusy}
-                onClick={() => void handleCheckVerification()}
-                className="btn-kinetic min-h-[40px] rounded-xl bg-[#2F4A3A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#23382C] disabled:opacity-60"
-              >
-                I’ve verified
-              </button>
-              <button
-                type="button"
-                disabled={verifyBusy || verifyCooldown > 0}
-                onClick={() => void handleResendVerification()}
-                className="btn-ghost-kinetic min-h-[40px] rounded-xl border border-[#C7B9A5] bg-[#FCF9F4] px-3.5 py-2 text-xs font-semibold text-[#2B241E] hover:border-[#2F4A3A] disabled:opacity-60"
-              >
-                {verifyCooldown > 0 ? `Resend in ${verifyCooldown}s` : 'Resend email'}
-              </button>
-            </div>
-          </div>
-        )}
 
         {/* 3-Column Metric Bar */}
         <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
