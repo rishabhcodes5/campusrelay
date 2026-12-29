@@ -160,7 +160,6 @@ async function sendWithSmtp(
   });
   const info = await transporter.sendMail({
     from,
-    replyTo: user,
     to,
     subject,
     text,

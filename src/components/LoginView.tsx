@@ -637,7 +637,7 @@ export function LoginView({
                   onClick={() => void requestEmailOtp()}
                   className="text-[11px] font-semibold text-[#2F4A3A] hover:underline disabled:text-[#86786A] disabled:no-underline"
                 >
-                  {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend OTP'}
+                  <span>{resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend OTP'}</span>
                 </button>
               </div>
               <input
@@ -663,16 +663,20 @@ export function LoginView({
             className="btn-kinetic mt-2 flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-[#2F4A3A] px-5 py-3 text-sm font-semibold text-[#FCF9F4] hover:bg-[#23382C] disabled:opacity-60"
           >
             {busy ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <span key="loading" className="inline-flex items-center justify-center">
+                <Loader2 className="h-4 w-4 animate-spin" />
+              </span>
             ) : (
-              <>
-                {emailMode === 'signin'
-                  ? 'Sign in with Email'
-                  : otpSent
-                    ? 'Verify & Create Account'
-                    : 'Send OTP'}
+              <span key="label" className="inline-flex items-center justify-center gap-2">
+                <span>
+                  {emailMode === 'signin'
+                    ? 'Sign in with Email'
+                    : otpSent
+                      ? 'Verify & Create Account'
+                      : 'Send OTP'}
+                </span>
                 <ArrowRight className="h-4 w-4" />
-              </>
+              </span>
             )}
           </RippleButton>
         </form>
@@ -691,13 +695,15 @@ export function LoginView({
             className="btn-kinetic mt-5 flex min-h-[46px] w-full items-center justify-center gap-2.5 rounded-xl border border-[#C7B9A5] bg-[#FCF9F4] px-5 py-3 text-sm font-semibold text-[#2B241E] hover:border-[#2F4A3A] disabled:opacity-60"
           >
             {busy ? (
-              <Loader2 className="h-4 w-4 animate-spin text-[#2F4A3A]" />
+              <span key="google-loading" className="inline-flex items-center justify-center">
+                <Loader2 className="h-4 w-4 animate-spin text-[#2F4A3A]" />
+              </span>
             ) : (
-              <>
+              <span key="google-label" className="inline-flex items-center justify-center gap-2.5">
                 <GoogleGlyph />
                 <span>Continue with Google</span>
                 <ArrowRight className="h-4 w-4 text-[#65594E]" />
-              </>
+              </span>
             )}
           </RippleButton>
         </div>

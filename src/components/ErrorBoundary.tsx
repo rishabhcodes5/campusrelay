@@ -26,8 +26,11 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
           : parsed.error;
       }
     } catch {
-      if (error.message && error.message.length < 180) {
-        readable = error.message;
+      const msg = (error.message || '').split('\n')[0].trim();
+      if (msg && msg.length <= 220) {
+        readable = msg;
+      } else if (msg) {
+        readable = `${msg.slice(0, 217)}...`;
       }
     }
     return { hasError: true, message: readable };
@@ -46,16 +49,27 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             This page hit a snag
           </h1>
           <p className="mt-3 text-sm leading-relaxed text-[#65594E]">{this.state.message}</p>
-          <button
-            type="button"
-            onClick={() => {
-              this.setState({ hasError: false, message: '' });
-              window.location.reload();
-            }}
-            className="mt-6 rounded-lg bg-[#2F4A3A] px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#23382C]"
-          >
-            Reload page
-          </button>
+          <div className="mt-6 flex flex-wrap gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                this.setState({ hasError: false, message: '' });
+              }}
+              className="rounded-lg border border-[#C7B9A5] bg-[#FCF9F4] px-5 py-2.5 text-sm font-medium text-[#2B241E] transition-colors hover:border-[#2F4A3A]"
+            >
+              Try again
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                this.setState({ hasError: false, message: '' });
+                window.location.reload();
+              }}
+              className="rounded-lg bg-[#2F4A3A] px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#23382C]"
+            >
+              Reload page
+            </button>
+          </div>
         </div>
       );
     }
