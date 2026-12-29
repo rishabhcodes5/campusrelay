@@ -115,6 +115,7 @@ export function LoginView({
   // Email OTP verification state (signup)
   const [otpSent, setOtpSent] = useState(false);
   const [otpCode, setOtpCode] = useState('');
+  const [otpToken, setOtpToken] = useState('');
   const [resendCooldown, setResendCooldown] = useState(0);
 
   const [busy, setBusy] = useState(false);
@@ -133,6 +134,7 @@ export function LoginView({
   const resetOtpStep = () => {
     setOtpSent(false);
     setOtpCode('');
+    setOtpToken('');
     setResendCooldown(0);
   };
 
@@ -245,6 +247,7 @@ export function LoginView({
         error?: unknown;
         message?: unknown;
         cooldownSeconds?: number;
+        otpToken?: string;
       };
       if (!response.ok || !data.sent) {
         setError(
@@ -262,6 +265,7 @@ export function LoginView({
 
       setOtpSent(true);
       setOtpCode('');
+      setOtpToken(typeof data.otpToken === 'string' ? data.otpToken : '');
       setResendCooldown(typeof data.cooldownSeconds === 'number' ? data.cooldownSeconds : 45);
       setNotice(
         `We sent a 6-digit OTP to ${email.trim()}. Check your inbox (and Spam/Promotions folder), then enter it below.`
@@ -344,6 +348,7 @@ export function LoginView({
         body: JSON.stringify({
           email: email.trim().toLowerCase(),
           code: cleanOtp,
+          otpToken,
         }),
       });
       const verifyType = verifyResp.headers.get('content-type') || '';
