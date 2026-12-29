@@ -54,7 +54,6 @@ import {
   CampusFaqSection,
   CampusMeetupBanner,
   ExchangeMetricsAndSteps,
-  TrustHighlightsStrip,
 } from './components/HomeEditorialSections';
 import { SAMPLE_STUDENT_LISTINGS } from './data/demoMarketplace';
 import {
@@ -214,7 +213,9 @@ function QuadMarketApp() {
 
       try {
         const cartPath = `users/${nextUser.uid}/cartItems`;
-        const cartSnap = await getDocs(query(collection(db, cartPath), limit(30)));
+        const cartSnap = await getDocs(
+          query(collection(db, cartPath), where('userId', '==', nextUser.uid), limit(30))
+        );
         const dbItems = cartSnap.docs.map((d) => d.data() as CartEntry);
         if (dbItems.length > 0) {
           setCartItems(dbItems);
@@ -413,11 +414,22 @@ function QuadMarketApp() {
       const itemPath = `users/${user.uid}/cartItems/${entry.id}`;
       try {
         await setDoc(doc(db, itemPath), {
-          ...entry,
+          id: entry.id,
           userId: user.uid,
+          productId: entry.productId,
+          source: entry.source,
+          title: entry.title.slice(0, BLUEPRINT_LIMITS.maxTitle),
+          category: entry.category,
+          price: entry.price,
+          quantity: entry.quantity,
+          variant: (entry.variant || '').slice(0, BLUEPRINT_LIMITS.maxVariant),
+          imageKey: entry.imageKey,
+          sellerId: (entry.sellerId || '').slice(0, BLUEPRINT_LIMITS.maxId),
+          sellerName: (entry.sellerName || '').slice(0, BLUEPRINT_LIMITS.maxDisplayName),
           updatedAt: serverTimestamp(),
         });
       } catch (err) {
+        console.error('Cart save error:', err);
         handleFirestoreError(err, OperationType.WRITE, itemPath);
       }
     },
@@ -472,6 +484,7 @@ function QuadMarketApp() {
           updated = { ...existing, quantity: 1 };
           next = prev.map((p) => (p.id === entryId ? updated : p));
         } else {
+          const coverUrl = item.imageUrls?.[0];
           updated = {
             id: entryId,
             productId: item.id,
@@ -482,7 +495,7 @@ function QuadMarketApp() {
             quantity: 1,
             variant,
             imageKey: item.imageKey,
-            imageUrl: item.imageUrls?.[0],
+            ...(coverUrl ? { imageUrl: coverUrl } : {}),
             sellerId: item.sellerId,
             sellerName: item.sellerName,
           };
@@ -1069,7 +1082,13 @@ function QuadMarketApp() {
               bagBtnRef={bagBtnRef}
             />
 
-            <main className="flex-1">
+            <main
+              className={`flex-1 ${
+                view === 'home' || view === 'shop'
+                  ? ''
+                  : 'pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-12'
+              }`}
+            >
               {/* Preserved Centered Editorial Hero Section */}
               {view === 'home' && (
                 <section className="animate-view-switch mx-auto max-w-4xl px-4 pt-10 pb-8 text-center sm:px-6 sm:pt-14 sm:pb-10 lg:px-8 lg:pt-16">
@@ -1112,9 +1131,6 @@ function QuadMarketApp() {
                   )}
                 </section>
               )}
-
-              {/* Aufrecht-inspired Highlights Strip */}
-              {view === 'home' && <TrustHighlightsStrip />}
 
               {/* Redesigned Catalog Showcase */}
               {showCatalogPage && (
@@ -1369,7 +1385,11 @@ function QuadMarketApp() {
               )}
             </main>
 
-            <Footer onNavigate={handleNavigate} onSelectCategory={handleSelectCategory} />
+            {(view === 'home' || view === 'shop') && (
+              <div className={view === 'shop' ? 'mt-12 sm:mt-16' : ''}>
+                <Footer onNavigate={handleNavigate} onSelectCategory={handleSelectCategory} />
+              </div>
+            )}
           </div>
 
           <MobileBottomNav
