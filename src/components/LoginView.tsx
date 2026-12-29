@@ -39,6 +39,28 @@ const YEAR_OPTIONS = [
   'PhD / Other',
 ];
 
+function extractApiErrorMessage(payload: unknown, fallback: string, status?: number): string {
+  if (!payload || typeof payload !== 'object') {
+    return status ? `${fallback} (HTTP ${status})` : fallback;
+  }
+  const obj = payload as { error?: unknown; message?: unknown };
+  if (typeof obj.error === 'string' && obj.error.trim()) {
+    return obj.error.trim();
+  }
+  if (obj.error && typeof obj.error === 'object') {
+    const nested = obj.error as { code?: unknown; message?: unknown };
+    const code = nested.code !== undefined ? String(nested.code).trim() : '';
+    const msg = typeof nested.message === 'string' ? nested.message.trim() : '';
+    if (msg && code) return `${msg} (${code})`;
+    if (msg) return msg;
+    if (code) return `${fallback} (${code})`;
+  }
+  if (typeof obj.message === 'string' && obj.message.trim()) {
+    return obj.message.trim();
+  }
+  return status ? `${fallback} (HTTP ${status})` : fallback;
+}
+
 function GoogleGlyph() {
   return (
     <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
@@ -220,11 +242,18 @@ export function LoginView({
       }
       const data = (await response.json().catch(() => ({}))) as {
         sent?: boolean;
-        error?: string;
+        error?: unknown;
+        message?: unknown;
         cooldownSeconds?: number;
       };
       if (!response.ok || !data.sent) {
-        setError(data.error || 'Could not send OTP to that email address.');
+        setError(
+          extractApiErrorMessage(
+            data,
+            'Could not send OTP to that email address.',
+            response.ok ? undefined : response.status
+          )
+        );
         if (typeof data.cooldownSeconds === 'number' && data.cooldownSeconds > 0) {
           setResendCooldown(data.cooldownSeconds);
         }
@@ -325,10 +354,17 @@ export function LoginView({
       }
       const verifyData = (await verifyResp.json().catch(() => ({}))) as {
         verified?: boolean;
-        error?: string;
+        error?: unknown;
+        message?: unknown;
       };
       if (!verifyResp.ok || !verifyData.verified) {
-        setError(verifyData.error || 'OTP verification failed. Please check the code and try again.');
+        setError(
+          extractApiErrorMessage(
+            verifyData,
+            'OTP verification failed. Please check the code and try again.',
+            verifyResp.ok ? undefined : verifyResp.status
+          )
+        );
         setBusy(false);
         return;
       }

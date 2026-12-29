@@ -218,13 +218,19 @@ export function CartDrawer({
           idempotencyKey,
         }),
       });
-      const intentData = (await intentRes.json()) as {
-        error?: string;
+      const intentData = (await intentRes.json().catch(() => ({}))) as {
+        error?: unknown;
         intentId: string;
         signature: string;
       };
       if (!intentRes.ok) {
-        throw new Error(intentData.error || 'Could not start checkout.');
+        const errMsg =
+          typeof intentData.error === 'string'
+            ? intentData.error
+            : intentData.error && typeof intentData.error === 'object' && 'message' in intentData.error
+              ? String((intentData.error as { message?: unknown }).message || 'Could not start checkout.')
+              : 'Could not start checkout.';
+        throw new Error(errMsg);
       }
 
       const confirmRes = await fetch('/api/payments/confirm', {
@@ -240,8 +246,8 @@ export function CartDrawer({
           upiId,
         }),
       });
-      const confirmData = (await confirmRes.json()) as {
-        error?: string;
+      const confirmData = (await confirmRes.json().catch(() => ({}))) as {
+        error?: unknown;
         verified: boolean;
         paymentStatus: PaymentStatus;
         paymentReference: string;
@@ -253,7 +259,13 @@ export function CartDrawer({
         appliedPromo: string;
       };
       if (!confirmRes.ok || !confirmData.verified) {
-        throw new Error(confirmData.error || 'Payment could not be confirmed.');
+        const errMsg =
+          typeof confirmData.error === 'string'
+            ? confirmData.error
+            : confirmData.error && typeof confirmData.error === 'object' && 'message' in confirmData.error
+              ? String((confirmData.error as { message?: unknown }).message || 'Payment could not be confirmed.')
+              : 'Payment could not be confirmed.';
+        throw new Error(errMsg);
       }
 
       const orderId = `ord_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;

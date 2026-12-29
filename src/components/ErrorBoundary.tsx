@@ -48,7 +48,9 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
           <h1 className="mt-2 font-display text-2xl font-semibold text-[#2B241E]">
             This page hit a snag
           </h1>
-          <p className="mt-3 text-sm leading-relaxed text-[#65594E]">{this.state.message}</p>
+          <p className="mt-3 max-w-full break-words text-sm leading-relaxed text-[#65594E]">
+            {this.state.message}
+          </p>
           <div className="mt-6 flex flex-wrap gap-3">
             <button
               type="button"
