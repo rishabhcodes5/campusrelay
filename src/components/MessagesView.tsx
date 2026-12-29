@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Lock, Send } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, MessageSquare, Search, Send } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import {
   collection,
@@ -36,6 +36,12 @@ interface MessagesViewProps {
   onBrowseShop: () => void;
 }
 
+const QUICK_PROMPTS = [
+  'Hi! Is this item still available?',
+  'Can we meet near Central Library Steps today?',
+  'Could you share any wear or accessory notes?',
+];
+
 export function MessagesView({
   user,
   activeUserId,
@@ -52,6 +58,7 @@ export function MessagesView({
   const [draftText, setDraftText] = useState('');
   const [offerAmount, setOfferAmount] = useState('');
   const [showOfferRow, setShowOfferRow] = useState(false);
+  const [threadSearch, setThreadSearch] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   const [mobileShowThread, setMobileShowThread] = useState(Boolean(activeConversationId));
@@ -63,6 +70,17 @@ export function MessagesView({
   const activeConv =
     conversations.find((c) => c.id === activeConversationId) || conversations[0] || null;
   const isLocalConv = Boolean(activeConv && activeConv.id.startsWith('local_'));
+
+  const filteredConversations = useMemo(() => {
+    const q = threadSearch.trim().toLowerCase();
+    if (!q) return conversations;
+    return conversations.filter((conv) => {
+      const peerName = conv.buyerId === uid ? conv.sellerName : conv.buyerName;
+      return `${peerName} ${conv.listingTitle} ${conv.lastMessageText}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [conversations, threadSearch, uid]);
 
   useEffect(() => {
     if (activeConversationId) {
@@ -207,32 +225,17 @@ export function MessagesView({
   }
 
   return (
-    <section className="animate-view-switch mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-10 lg:px-8">
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-[#DDD3C4] pb-5">
-        <div>
-          <p className="text-xs font-semibold tracking-[0.14em] text-[#8C6A43] uppercase">
-            In-App Messaging
-          </p>
-          <h1 className="mt-1.5 font-display text-2xl font-semibold tracking-tight text-[#2B241E] sm:text-3xl">
-            Private Chats
-          </h1>
-          <p className="mt-1 text-sm text-[#65594E]">
-            Decide prices, pickup times, and meetup spots directly here.
-          </p>
-        </div>
-        <div className="inline-flex items-center gap-2 text-xs font-medium text-[#65594E]">
-          <Lock className="h-3.5 w-3.5 shrink-0 text-[#2F4A3A]" />
-          <span>Phone numbers stay hidden</span>
-        </div>
-      </div>
-
+    <section className="animate-view-switch mx-auto max-w-7xl px-4 py-5 sm:px-6 sm:py-8 lg:px-8">
       {conversations.length === 0 ? (
-        <div className="editorial-card px-6 py-16 text-center">
-          <h2 className="font-display text-xl font-semibold text-[#2B241E]">
+        <div className="rounded-2xl border border-[#DDD3C4] bg-[#FCF9F4] px-6 py-16 text-center shadow-[0_14px_32px_-20px_rgba(43,36,30,0.14)]">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-[#DDD3C4] bg-[#F4EFE6] text-[#2F4A3A]">
+            <MessageSquare className="h-5 w-5" />
+          </div>
+          <h2 className="mt-4 font-display text-xl font-semibold text-[#2B241E]">
             No conversations yet
           </h2>
           <p className="mx-auto mt-2 max-w-md text-sm text-[#65594E]">
-            Tap Message on any listing to ask questions, propose an offer, or arrange a campus handover.
+            Tap Message on any listing in Shop to ask questions, propose an offer, or arrange a campus handover.
           </p>
           <button
             type="button"
@@ -243,78 +246,108 @@ export function MessagesView({
           </button>
         </div>
       ) : (
-        <div className="editorial-card grid h-[calc(100dvh-16rem)] min-h-[440px] max-h-[700px] grid-cols-1 overflow-hidden md:h-[calc(100dvh-14.5rem)] lg:grid-cols-12">
-          {/* Conversation list */}
+        <div className="grid h-[calc(100dvh-10.5rem-env(safe-area-inset-bottom))] min-h-[400px] max-h-[760px] grid-cols-1 overflow-hidden rounded-2xl border border-[#DDD3C4] bg-[#FCF9F4] shadow-[0_18px_40px_-22px_rgba(43,36,30,0.18)] md:h-[calc(100dvh-8.5rem)] lg:grid-cols-12">
+          {/* Conversation List Sidebar */}
           <div
-            className={`overflow-y-auto border-[#DDD3C4] lg:col-span-4 lg:block lg:border-r ${
-              mobileShowThread ? 'hidden' : 'block'
+            className={`flex min-h-0 flex-col border-[#DDD3C4] bg-[#FCF9F4] lg:col-span-4 lg:flex lg:border-r ${
+              mobileShowThread ? 'hidden' : 'flex'
             }`}
           >
-            <div className="border-b border-[#ECE4D7] px-4 py-3">
-              <p className="text-xs font-semibold tracking-[0.08em] text-[#86786A] uppercase">
-                Conversations ({conversations.length})
-              </p>
+            <div className="border-b border-[#ECE4D7] p-3.5">
+              <div className="flex items-center justify-between px-1 pb-2.5">
+                <p className="text-xs font-semibold tracking-[0.08em] text-[#86786A] uppercase">
+                  Inbox ({conversations.length})
+                </p>
+                {conversations.some((c) => c.unreadFor === uid) && (
+                  <span className="text-xs font-semibold text-[#2F4A3A] tabular-nums">
+                    {conversations.filter((c) => c.unreadFor === uid).length} unread
+                  </span>
+                )}
+              </div>
+              <div className="relative">
+                <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[#86786A]" />
+                <input
+                  type="search"
+                  value={threadSearch}
+                  onChange={(e) => setThreadSearch(e.target.value)}
+                  placeholder="Filter by item or student..."
+                  aria-label="Filter conversations"
+                  className="w-full rounded-xl border border-[#DDD3C4] bg-[#F7F3EC] py-2 pr-3 pl-8 text-xs text-[#2B241E] transition-colors focus:border-[#2F4A3A] focus:bg-[#FCF9F4]"
+                />
+              </div>
             </div>
-            <div className="divide-y divide-[#ECE4D7]">
-              {conversations.map((conv) => {
-                const isActive = activeConv?.id === conv.id;
-                const peerName = conv.buyerId === uid ? conv.sellerName : conv.buyerName;
-                const peerRole = conv.buyerId === uid ? 'Seller' : 'Buyer';
-                const isUnread = conv.unreadFor === uid;
-                return (
-                  <button
-                    key={conv.id}
-                    type="button"
-                    onClick={() => {
-                      onSelectConversation(conv.id);
-                      shouldScrollBottomRef.current = true;
-                      setMobileShowThread(true);
-                    }}
-                    className={`flex w-full items-start gap-3 px-4 py-4 text-left transition-colors ${
-                      isActive ? 'bg-[#E9EFEA]/85' : 'hover:bg-[#F4EFE6]/80'
-                    }`}
-                  >
-                    <div className="h-12 w-14 shrink-0 overflow-hidden rounded-lg border border-[#DDD3C4] bg-[#ECE4D7]">
-                      <ProductMedia
-                        imageKey={conv.listingImageKey}
-                        alt={conv.listingTitle}
-                        className="h-full w-full"
-                      />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <p
-                          className={`truncate text-sm ${
-                            isUnread ? 'font-bold text-[#2B241E]' : 'font-semibold text-[#2B241E]'
-                          }`}
-                        >
-                          {peerName}{' '}
-                          <span className="text-[11px] font-normal text-[#86786A]">
-                            · {peerRole}
-                          </span>
-                        </p>
-                        {isUnread && (
-                          <span className="shrink-0 text-[11px] font-semibold text-[#2F4A3A]">
-                            New
-                          </span>
-                        )}
+
+            <div className="min-h-0 flex-1 divide-y divide-[#ECE4D7] overflow-y-auto">
+              {filteredConversations.length === 0 ? (
+                <p className="px-4 py-10 text-center text-xs text-[#86786A]">
+                  No chats match &ldquo;{threadSearch}&rdquo;.
+                </p>
+              ) : (
+                filteredConversations.map((conv) => {
+                  const isActive = activeConv?.id === conv.id;
+                  const peerName = conv.buyerId === uid ? conv.sellerName : conv.buyerName;
+                  const peerRole = conv.buyerId === uid ? 'Seller' : 'Buyer';
+                  const isUnread = conv.unreadFor === uid;
+                  return (
+                    <button
+                      key={conv.id}
+                      type="button"
+                      onClick={() => {
+                        onSelectConversation(conv.id);
+                        shouldScrollBottomRef.current = true;
+                        setMobileShowThread(true);
+                      }}
+                      className={`flex w-full items-start gap-3 px-4 py-3.5 text-left transition-colors ${
+                        isActive ? 'bg-[#E9EFEA]' : 'bg-[#FCF9F4] hover:bg-[#F7F3EC]'
+                      }`}
+                    >
+                      <div className="h-12 w-14 shrink-0 overflow-hidden rounded-xl border border-[#DDD3C4] bg-[#ECE4D7]">
+                        <ProductMedia
+                          imageKey={conv.listingImageKey}
+                          alt={conv.listingTitle}
+                          className="h-full w-full"
+                        />
                       </div>
-                      <p className="truncate text-xs font-medium text-[#65594E]">
-                        {conv.listingTitle}
-                      </p>
-                      <p className="mt-1 truncate text-xs text-[#86786A]">
-                        {conv.lastMessageText || 'Say hello to get started'}
-                      </p>
-                    </div>
-                  </button>
-                );
-              })}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <p
+                            className={`truncate text-sm ${
+                              isUnread ? 'font-bold text-[#2B241E]' : 'font-semibold text-[#2B241E]'
+                            }`}
+                          >
+                            {peerName}{' '}
+                            <span className="text-[11px] font-normal text-[#86786A]">
+                              · {peerRole}
+                            </span>
+                          </p>
+                          <span className="shrink-0 font-mono text-[11px] font-semibold text-[#2B241E] tabular-nums">
+                            {formatPrice(conv.listingPrice)}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 flex items-center justify-between gap-2">
+                          <p className="truncate text-xs font-medium text-[#4D4238]">
+                            {conv.listingTitle}
+                          </p>
+                          {isUnread && (
+                            <span className="shrink-0 text-[11px] font-semibold text-[#2F4A3A]">
+                              Unread
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-1 truncate text-xs text-[#86786A]">
+                          {conv.lastMessageText || 'Say hello to get started'}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })
+              )}
             </div>
           </div>
 
-          {/* Active chat thread */}
+          {/* Active Chat Thread */}
           <div
-            className={`flex min-h-0 flex-col lg:col-span-8 lg:flex ${
+            className={`flex min-h-0 flex-col bg-[#FCF9F4] lg:col-span-8 lg:flex ${
               mobileShowThread ? 'flex' : 'hidden'
             }`}
           >
@@ -330,7 +363,7 @@ export function MessagesView({
                     >
                       <ArrowLeft className="h-4 w-4" />
                     </button>
-                    <div className="h-11 w-13 shrink-0 overflow-hidden rounded-lg border border-[#DDD3C4] bg-[#ECE4D7]">
+                    <div className="h-11 w-14 shrink-0 overflow-hidden rounded-xl border border-[#DDD3C4] bg-[#ECE4D7]">
                       <ProductMedia
                         imageKey={activeConv.listingImageKey}
                         alt={activeConv.listingTitle}
@@ -346,7 +379,7 @@ export function MessagesView({
                           ? `Seller: ${activeConv.sellerName}`
                           : `Buyer: ${activeConv.buyerName}`}{' '}
                         ·{' '}
-                        <span className="font-mono tabular-nums">
+                        <span className="font-mono font-semibold text-[#2B241E] tabular-nums">
                           {formatPrice(activeConv.listingPrice)}
                         </span>
                       </p>
@@ -356,7 +389,11 @@ export function MessagesView({
                     <button
                       type="button"
                       onClick={() => setShowOfferRow((prev) => !prev)}
-                      className="btn-ghost-kinetic min-h-[40px] flex-1 whitespace-nowrap rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] px-3.5 py-1.5 text-xs font-semibold text-[#2B241E] hover:border-[#2F4A3A] sm:min-h-0 sm:flex-none"
+                      className={`min-h-[38px] flex-1 whitespace-nowrap rounded-xl border px-3.5 py-1.5 text-xs font-semibold transition-colors sm:min-h-0 sm:flex-none ${
+                        showOfferRow
+                          ? 'border-[#2F4A3A] bg-[#E9EFEA] text-[#2F4A3A]'
+                          : 'border-[#DDD3C4] bg-[#F7F3EC] text-[#2B241E] hover:border-[#2F4A3A]'
+                      }`}
                     >
                       Make offer
                     </button>
@@ -368,23 +405,42 @@ export function MessagesView({
                           'When and where on campus would be most convenient for us to meet and exchange this?'
                         )
                       }
-                      className="btn-ghost-kinetic min-h-[40px] flex-1 whitespace-nowrap rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] px-3.5 py-1.5 text-xs font-semibold text-[#2B241E] hover:border-[#2F4A3A] sm:min-h-0 sm:flex-none"
+                      className="btn-ghost-kinetic min-h-[38px] flex-1 whitespace-nowrap rounded-xl border border-[#DDD3C4] bg-[#F7F3EC] px-3.5 py-1.5 text-xs font-semibold text-[#2B241E] hover:border-[#2F4A3A] sm:min-h-0 sm:flex-none"
                     >
                       Plan meetup
                     </button>
                   </div>
                 </div>
 
+                {/* Solid High-Legibility Message Feed */}
                 <div
                   key={activeConv.id}
                   ref={scrollAreaRef}
-                  className="animate-tab-panel min-h-0 flex-1 space-y-3 overflow-y-auto bg-[#F4EFE6]/70 px-4 py-5 sm:px-6"
+                  className="animate-tab-panel min-h-0 flex-1 space-y-3.5 overflow-y-auto bg-[#F7F3EC] px-4 py-5 sm:px-6"
                 >
                   {messages.length === 0 && (
-                    <p className="py-12 text-center text-sm text-[#86786A]">
-                      No messages yet. Ask a question, make an offer, or decide on a meetup time below.
-                    </p>
+                    <div className="mx-auto max-w-md py-10 text-center">
+                      <p className="font-display text-base font-semibold text-[#2B241E]">
+                        Start the conversation
+                      </p>
+                      <p className="mt-1 text-xs text-[#65594E]">
+                        Pick a quick starter below or type your own message.
+                      </p>
+                      <div className="mt-4 flex flex-col gap-2">
+                        {QUICK_PROMPTS.map((prompt) => (
+                          <button
+                            key={prompt}
+                            type="button"
+                            onClick={() => void sendMessage('text', prompt)}
+                            className="rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] px-4 py-2.5 text-xs font-medium text-[#2B241E] transition-colors hover:border-[#2F4A3A] hover:bg-[#E9EFEA]/55"
+                          >
+                            &ldquo;{prompt}&rdquo;
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                   )}
+
                   {messages.map((msg) => {
                     const isMine = msg.senderId === uid;
                     return (
@@ -393,17 +449,17 @@ export function MessagesView({
                         className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
                       >
                         <div
-                          className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm shadow-sm sm:max-w-[76%] ${
+                          className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm sm:max-w-[75%] ${
                             isMine
-                              ? 'bg-[#2F4A3A] text-[#FCF9F4]'
+                              ? 'bg-[#2F4A3A] text-[#FCF9F4] shadow-sm'
                               : msg.kind === 'order'
-                              ? 'border border-[#2F4A3A]/30 bg-[#E9EFEA] text-[#2B241E]'
-                              : 'border border-[#DDD3C4] bg-[#FCF9F4] text-[#2B241E]'
+                              ? 'border border-[#2F4A3A]/35 bg-[#E9EFEA] text-[#2B241E]'
+                              : 'border border-[#DDD3C4] bg-[#FCF9F4] text-[#2B241E] shadow-[0_2px_6px_-4px_rgba(43,36,30,0.12)]'
                           }`}
                         >
                           {msg.kind === 'offer' && (
                             <p
-                              className={`mb-1 font-mono text-[11px] font-semibold ${
+                              className={`mb-1 font-mono text-[11px] font-semibold tabular-nums ${
                                 isMine ? 'text-[#D4B483]' : 'text-[#2F4A3A]'
                               }`}
                             >
@@ -413,7 +469,7 @@ export function MessagesView({
                           {msg.kind === 'meetup' && (
                             <p
                               className={`mb-1 text-[11px] font-semibold ${
-                                isMine ? 'text-[#FCF9F4]/80' : 'text-[#8C6A43]'
+                                isMine ? 'text-[#FCF9F4]/85' : 'text-[#8C6A43]'
                               }`}
                             >
                               Meetup note
@@ -451,7 +507,7 @@ export function MessagesView({
                       value={offerAmount}
                       onChange={(e) => setOfferAmount(e.target.value)}
                       placeholder="Offer amount (₹)"
-                      className="w-36 flex-1 rounded-xl border border-[#C7B9A5] bg-[#FCF9F4] px-3 py-2 font-mono text-base text-[#2B241E] sm:flex-none sm:py-1.5 sm:text-sm"
+                      className="w-40 flex-1 rounded-xl border border-[#C7B9A5] bg-[#FCF9F4] px-3 py-2 font-mono text-base text-[#2B241E] tabular-nums sm:flex-none sm:py-1.5 sm:text-sm"
                     />
                     <button
                       type="submit"
@@ -463,7 +519,7 @@ export function MessagesView({
                     <button
                       type="button"
                       onClick={() => setShowOfferRow(false)}
-                      className="ml-auto text-xs font-medium text-[#65594E] hover:text-[#2B241E]"
+                      className="ml-auto text-xs font-medium text-[#4D4238] hover:text-[#2B241E]"
                     >
                       Cancel
                     </button>
@@ -471,7 +527,7 @@ export function MessagesView({
                 )}
 
                 {error && (
-                  <p className="border-t border-[#8E352E]/20 bg-[#8E352E]/5 px-4 py-2 text-xs text-[#8E352E] sm:px-5">
+                  <p className="border-t border-[#8E352E]/20 bg-[#8E352E]/8 px-4 py-2 text-xs text-[#8E352E] sm:px-5">
                     {error}
                   </p>
                 )}
@@ -489,12 +545,12 @@ export function MessagesView({
                     value={draftText}
                     onChange={(e) => setDraftText(e.target.value)}
                     placeholder="Write a message..."
-                    className="min-w-0 flex-1 rounded-xl border border-[#DDD3C4] bg-[#F4EFE6]/60 px-4 py-2.5 text-base text-[#2B241E] sm:text-sm"
+                    className="min-w-0 flex-1 rounded-xl border border-[#DDD3C4] bg-[#F7F3EC] px-4 py-2.5 text-base text-[#2B241E] transition-colors focus:border-[#2F4A3A] focus:bg-[#FCF9F4] sm:text-sm"
                   />
                   <button
                     type="submit"
                     disabled={sending || !draftText.trim()}
-                    className="btn-kinetic inline-flex h-11 shrink-0 items-center gap-1.5 rounded-xl bg-[#2F4A3A] px-5 text-sm font-semibold text-[#FCF9F4] hover:bg-[#23382C] disabled:opacity-50 sm:h-10"
+                    className="btn-kinetic inline-flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#2F4A3A] px-5 text-sm font-semibold text-[#FCF9F4] hover:bg-[#23382C] disabled:opacity-50 sm:h-10"
                   >
                     <Send className="h-4 w-4" />
                     <span className="hidden sm:inline">Send</span>

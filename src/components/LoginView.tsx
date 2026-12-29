@@ -430,7 +430,7 @@ export function LoginView({
   };
 
   const authCard = (
-    <div className="rounded-2xl border border-[#DDD3C4] bg-[#F4EFE6]/90 p-5 sm:p-7">
+    <div className="rounded-2xl border border-[#DDD3C4] bg-[#F4EFE6] p-5 sm:p-7">
       <p className="text-xs font-semibold tracking-[0.1em] text-[#86786A] uppercase">
         Campus Account
       </p>
@@ -763,7 +763,7 @@ export function LoginView({
 
   return (
     <section className="animate-view-switch mx-auto max-w-5xl px-4 py-10 sm:px-6 sm:py-16 lg:px-8">
-      <div className="editorial-card p-6 sm:p-10 lg:p-12">
+      <div className="rounded-2xl border border-[#DDD3C4] bg-[#FCF9F4] p-6 shadow-[0_14px_32px_-20px_rgba(43,36,30,0.16)] sm:p-10 lg:p-12">
         <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12 lg:gap-12">
           <div className="flex flex-col justify-center lg:col-span-6">
             <p className="text-xs font-semibold tracking-[0.14em] text-[#8C6A43] uppercase">
