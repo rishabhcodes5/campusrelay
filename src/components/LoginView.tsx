@@ -472,7 +472,7 @@ export function LoginView({
           role="alert"
           className="mt-4 rounded-xl border border-[#E3B8B2] bg-[#FDF2F0] px-3.5 py-2.5 text-xs leading-relaxed text-[#8E352E]"
         >
-          <p>{error}</p>
+          <p className="break-words">{typeof error === 'string' ? error : 'Could not send OTP right now. Please try again.'}</p>
           {providerDisabled && method !== 'google' && (
             <button
               type="button"
@@ -489,7 +489,7 @@ export function LoginView({
           role="status"
           className="mt-4 rounded-xl border border-[#C7D9CB] bg-[#EEF4EE] px-3.5 py-2.5 text-xs leading-relaxed text-[#234B32]"
         >
-          {notice}
+          <p className="break-words">{typeof notice === 'string' ? notice : String(notice)}</p>
         </div>
       )}
 
