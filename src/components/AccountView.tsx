@@ -3,10 +3,11 @@ import {
   ArrowUpRight,
   Bell,
   Heart,
+  Lock,
   LogOut,
   MessageSquare,
-  Package,
-  ShoppingBag,
+  Pencil,
+  Plus,
   Trash2,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
@@ -125,8 +126,7 @@ export function AccountView({
         setOrders(rows);
       })
       .catch((err) => {
-        console.error('Orders load error:', err);
-        setOrders([]);
+        handleFirestoreError(err, OperationType.LIST, 'orders');
       })
       .finally(() => {
         setOrdersLoading(false);
@@ -182,7 +182,7 @@ export function AccountView({
         updatedAt: serverTimestamp(),
       });
       onProfileSaved(payload);
-      setProfileNotice('Saved.');
+      setProfileNotice('Profile saved.');
     } catch (err) {
       try {
         handleFirestoreError(err, OperationType.WRITE, `users/${uid}`);
@@ -212,92 +212,266 @@ export function AccountView({
   }> = [];
   const activeCount = myListings.filter((l) => l.status !== 'sold').length;
   const soldCount = myListings.filter((l) => l.status === 'sold').length;
-  const displayEmail = user.email || user.phoneNumber || profile?.campusEmail || profile?.phone || '';
+  const fullName = profile?.displayName || user.displayName || 'Student';
+  const displayEmail = user.email || profile?.campusEmail || '';
+  const initials = fullName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() || '')
+    .join('') || 'S';
 
   return (
     <section className="animate-view-switch mx-auto max-w-6xl px-4 py-7 sm:px-6 sm:py-12 lg:px-8">
-      {/* Header Card */}
-      <div className="editorial-card p-6 sm:p-8">
-        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#ECE4D7] pb-6">
-          <div>
-            <p className="text-xs font-semibold tracking-[0.14em] text-[#8C6A43] uppercase">
-              Student Account
-            </p>
-            <h1 className="mt-1.5 font-display text-3xl font-semibold tracking-tight text-[#2B241E]">
-              {profile?.displayName || user.displayName || 'Student'}
-            </h1>
-            <p className="mt-1 text-sm text-[#65594E]">
-              {displayEmail}
-              {profile?.collegeName ? ` · ${profile.collegeName}` : ''}
-              {profile?.major ? ` · ${profile.major}` : ''}
-              {profile?.campusYear ? `, ${profile.campusYear}` : ''}
-            </p>
+      {/* Solid Member Overview Sheet */}
+      <div className="overflow-hidden rounded-2xl border border-[#DDD3C4] bg-[#FCF9F4] shadow-[0_14px_32px_-20px_rgba(43,36,30,0.16)]">
+        <div className="flex flex-wrap items-center justify-between gap-5 border-b border-[#ECE4D7] p-6 sm:p-8">
+          <div className="flex min-w-0 items-center gap-4">
+            <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-[#DDD3C4] bg-[#2F4A3A] font-display text-xl font-semibold text-[#FCF9F4]">
+              {user.photoURL ? (
+                <img
+                  src={user.photoURL}
+                  alt={fullName}
+                  referrerPolicy="no-referrer"
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <span>{initials}</span>
+              )}
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold tracking-[0.14em] text-[#8C6A43] uppercase">
+                Student Account
+              </p>
+              <h1 className="mt-0.5 truncate font-display text-2xl font-semibold tracking-tight text-[#2B241E] sm:text-3xl">
+                {fullName}
+              </h1>
+              <p className="mt-0.5 truncate text-xs text-[#65594E] sm:text-sm">
+                {displayEmail}
+                {profile?.collegeName ? ` · ${profile.collegeName}` : ''}
+                {profile?.major ? ` · ${profile.major}` : ''}
+                {profile?.campusYear ? `, ${profile.campusYear}` : ''}
+              </p>
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={() => void onSignOut()}
-            className="btn-ghost-kinetic inline-flex items-center gap-2 rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] px-4 py-2 text-xs font-semibold text-[#2B241E] hover:border-[#2F4A3A]"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-            Sign out
-          </button>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setTab(tab === 'profile' ? (unreadNotifCount > 0 ? 'notifications' : 'listings') : 'profile')}
+              className={`btn-ghost-kinetic inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-xl border px-4 py-2 text-xs font-semibold transition-colors ${
+                tab === 'profile'
+                  ? 'border-[#2F4A3A] bg-[#E9EFEA] text-[#2F4A3A]'
+                  : 'border-[#DDD3C4] bg-[#F7F3EC] text-[#2B241E] hover:border-[#2F4A3A]'
+              }`}
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              {tab === 'profile' ? 'Close editor' : 'Edit profile'}
+            </button>
+            <button
+              type="button"
+              onClick={onGoSell}
+              className="btn-kinetic inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#2F4A3A] px-4 py-2 text-xs font-semibold text-[#FCF9F4] hover:bg-[#23382C]"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              List an item
+            </button>
+            <button
+              type="button"
+              onClick={() => void onSignOut()}
+              className="btn-ghost-kinetic inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#DDD3C4] bg-[#F7F3EC] px-4 py-2 text-xs font-semibold text-[#2B241E] hover:border-[#2F4A3A]"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              Sign out
+            </button>
+          </div>
         </div>
 
-        {/* 3-Column Metric Bar */}
-        <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
+        {/* 4-Column Unified Summary Bar */}
+        <div className="grid grid-cols-2 divide-x divide-y divide-[#ECE4D7] sm:grid-cols-4 sm:divide-y-0">
           <button
             type="button"
-            onClick={() => setTab('orders')}
-            className="rounded-2xl border border-[#ECE4D7] bg-[#F4EFE6]/75 p-4 text-left transition-colors hover:border-[#C7B9A5]"
+            onClick={() => setTab('notifications')}
+            className={`px-5 py-4 text-left transition-colors sm:px-6 sm:py-5 ${
+              tab === 'notifications' ? 'bg-[#E9EFEA]/70' : 'hover:bg-[#F7F3EC]'
+            }`}
           >
-            <div className="flex items-center justify-between text-[#86786A]">
-              <span className="text-xs font-semibold">Purchases</span>
-              <ShoppingBag className="h-4 w-4 text-[#2F4A3A]" />
-            </div>
-            <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#2B241E]">
-              {orders.length}
+            <span className="text-xs font-medium text-[#65594E]">Order alerts</span>
+            <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-[#2B241E]">
+              {notifications.length}
             </p>
-            <p className="mt-0.5 text-xs text-[#65594E] tabular-nums">
-              Total spent {formatPrice(totalSpent)}
+            <p className="mt-0.5 text-xs font-medium text-[#2F4A3A] tabular-nums">
+              {unreadNotifCount > 0 ? `${unreadNotifCount} unread` : 'All caught up'}
             </p>
           </button>
 
           <button
             type="button"
             onClick={() => setTab('listings')}
-            className="rounded-2xl border border-[#ECE4D7] bg-[#F4EFE6]/75 p-4 text-left transition-colors hover:border-[#C7B9A5]"
+            className={`px-5 py-4 text-left transition-colors sm:px-6 sm:py-5 ${
+              tab === 'listings' ? 'bg-[#E9EFEA]/70' : 'hover:bg-[#F7F3EC]'
+            }`}
           >
-            <div className="flex items-center justify-between text-[#86786A]">
-              <span className="text-xs font-semibold">My Listings</span>
-              <Package className="h-4 w-4 text-[#8C6A43]" />
-            </div>
-            <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#2B241E]">
+            <span className="text-xs font-medium text-[#65594E]">My listings</span>
+            <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-[#2B241E]">
               {myListings.length}
             </p>
-            <p className="mt-0.5 text-xs text-[#65594E] tabular-nums">
-              {activeCount} available · {soldCount} sold
+            <p className="mt-0.5 text-xs text-[#86786A] tabular-nums">
+              {activeCount} active · {soldCount} sold
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTab('orders')}
+            className={`px-5 py-4 text-left transition-colors sm:px-6 sm:py-5 ${
+              tab === 'orders' ? 'bg-[#E9EFEA]/70' : 'hover:bg-[#F7F3EC]'
+            }`}
+          >
+            <span className="text-xs font-medium text-[#65594E]">Purchases</span>
+            <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-[#2B241E]">
+              {orders.length}
+            </p>
+            <p className="mt-0.5 font-mono text-xs text-[#86786A] tabular-nums">
+              {formatPrice(totalSpent)} spent
             </p>
           </button>
 
           <button
             type="button"
             onClick={() => setTab('wishlist')}
-            className="rounded-2xl border border-[#ECE4D7] bg-[#F4EFE6]/75 p-4 text-left transition-colors hover:border-[#C7B9A5]"
+            className={`px-5 py-4 text-left transition-colors sm:px-6 sm:py-5 ${
+              tab === 'wishlist' ? 'bg-[#E9EFEA]/70' : 'hover:bg-[#F7F3EC]'
+            }`}
           >
-            <div className="flex items-center justify-between text-[#86786A]">
-              <span className="text-xs font-semibold">Wishlist</span>
-              <Heart className="h-4 w-4 text-[#8E352E]" />
-            </div>
-            <p className="mt-2 font-mono text-2xl font-semibold tabular-nums text-[#2B241E]">
+            <span className="text-xs font-medium text-[#65594E]">Wishlist</span>
+            <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-[#2B241E]">
               {wishlistedItems.length}
             </p>
-            <p className="mt-0.5 text-xs text-[#65594E]">Saved for later</p>
+            <p className="mt-0.5 text-xs text-[#86786A]">Saved items</p>
           </button>
         </div>
       </div>
 
-      {/* Tab Rail */}
-      <div className="no-scrollbar mt-6 flex items-center gap-1.5 overflow-x-auto rounded-2xl border border-[#DDD3C4]/85 bg-[#ECE4D7]/90 p-1.5">
+      {/* Quick Edit Profile Panel right below profile card */}
+      {tab === 'profile' && (
+        <form
+          key="profile-top"
+          onSubmit={handleSaveProfile}
+          className="animate-tab-panel mt-5 rounded-2xl border border-[#DDD3C4] bg-[#FCF9F4] p-6 shadow-[0_12px_28px_-20px_rgba(43,36,30,0.16)] sm:p-8"
+        >
+          <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
+            <div className="lg:col-span-4">
+              <p className="text-xs font-semibold tracking-[0.12em] text-[#8C6A43] uppercase">
+                Edit Profile
+              </p>
+              <h2 className="mt-1.5 font-display text-xl font-semibold text-[#2B241E]">
+                Your student details
+              </h2>
+              <p className="mt-2 text-sm leading-relaxed text-[#65594E]">
+                Update your display name, department, year, and college shown on your account.
+              </p>
+              <p className="mt-4 flex items-center gap-1.5 text-xs font-medium text-[#2F4A3A]">
+                <Lock className="h-3.5 w-3.5 shrink-0" />
+                <span>Email and phone stay private</span>
+              </p>
+            </div>
+
+            <div className="space-y-4 lg:col-span-8">
+              <div>
+                <label htmlFor="prof-name" className="text-xs font-semibold text-[#2B241E]">
+                  Display name <span className="text-[#8E352E]">*</span>
+                </label>
+                <input
+                  id="prof-name"
+                  required
+                  maxLength={BLUEPRINT_LIMITS.maxDisplayName}
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  className="mt-1.5 w-full rounded-xl border border-[#DDD3C4] bg-[#F7F3EC] px-4 py-2.5 text-sm text-[#2B241E] transition-colors focus:border-[#2F4A3A] focus:bg-[#FCF9F4]"
+                />
+              </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="prof-major" className="text-xs font-semibold text-[#2B241E]">
+                    Department <span className="text-[#8E352E]">*</span>
+                  </label>
+                  <input
+                    id="prof-major"
+                    required
+                    maxLength={80}
+                    value={major}
+                    onChange={(e) => setMajor(e.target.value)}
+                    placeholder="B.Tech CSE"
+                    className="mt-1.5 w-full rounded-xl border border-[#DDD3C4] bg-[#F7F3EC] px-4 py-2.5 text-sm text-[#2B241E] transition-colors focus:border-[#2F4A3A] focus:bg-[#FCF9F4]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="prof-year" className="text-xs font-semibold text-[#2B241E]">
+                    Year <span className="text-[#8E352E]">*</span>
+                  </label>
+                  <input
+                    id="prof-year"
+                    required
+                    maxLength={32}
+                    value={campusYear}
+                    onChange={(e) => setCampusYear(e.target.value)}
+                    placeholder="3rd Year"
+                    className="mt-1.5 w-full rounded-xl border border-[#DDD3C4] bg-[#F7F3EC] px-4 py-2.5 text-sm text-[#2B241E] transition-colors focus:border-[#2F4A3A] focus:bg-[#FCF9F4]"
+                  />
+                </div>
+              </div>
+              <div>
+                <label htmlFor="prof-college" className="text-xs font-semibold text-[#2B241E]">
+                  College name <span className="text-[#8E352E]">*</span>
+                </label>
+                <input
+                  id="prof-college"
+                  required
+                  maxLength={BLUEPRINT_LIMITS.maxCollegeName}
+                  value={collegeName}
+                  onChange={(e) => setCollegeName(e.target.value)}
+                  placeholder="Your college or university"
+                  className="mt-1.5 w-full rounded-xl border border-[#DDD3C4] bg-[#F7F3EC] px-4 py-2.5 text-sm text-[#2B241E] transition-colors focus:border-[#2F4A3A] focus:bg-[#FCF9F4]"
+                />
+              </div>
+              <div>
+                <label htmlFor="prof-phone" className="text-xs font-semibold text-[#2B241E]">
+                  Phone (private)
+                </label>
+                <input
+                  id="prof-phone"
+                  maxLength={BLUEPRINT_LIMITS.maxPhone}
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="+91 98765 43210"
+                  className="mt-1.5 w-full rounded-xl border border-[#DDD3C4] bg-[#F7F3EC] px-4 py-2.5 text-sm text-[#2B241E] transition-colors focus:border-[#2F4A3A] focus:bg-[#FCF9F4]"
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-4 pt-2">
+                <button
+                  type="submit"
+                  disabled={savingProfile}
+                  className="btn-kinetic min-h-[44px] rounded-xl bg-[#2F4A3A] px-6 py-2.5 text-sm font-semibold text-white hover:bg-[#23382C] disabled:opacity-50"
+                >
+                  {savingProfile ? 'Saving...' : 'Save details'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab(unreadNotifCount > 0 ? 'notifications' : 'listings')}
+                  className="text-xs font-semibold text-[#65594E] hover:text-[#2B241E]"
+                >
+                  Cancel
+                </button>
+                {profileNotice && <p className="text-xs font-medium text-[#2F4A3A]">{profileNotice}</p>}
+              </div>
+            </div>
+          </div>
+        </form>
+      )}
+
+      {/* Solid Segmented Tab Bar */}
+      <div className="no-scrollbar mt-6 flex items-center gap-1.5 overflow-x-auto rounded-2xl border border-[#DDD3C4] bg-[#FCF9F4] p-1.5 shadow-[0_8px_20px_-16px_rgba(43,36,30,0.14)]">
         {(
           [
             {
@@ -311,17 +485,16 @@ export function AccountView({
             { id: 'orders', label: `Purchases (${orders.length})` },
             { id: 'sales', label: `Sales (${salesList.length})` },
             { id: 'wishlist', label: `Wishlist (${wishlistedItems.length})` },
-            { id: 'profile', label: 'Details' },
           ] as const
         ).map((item) => (
           <button
             key={item.id}
             type="button"
             onClick={() => setTab(item.id)}
-            className={`btn-tab-pill shrink-0 whitespace-nowrap rounded-xl px-4 py-2 text-xs font-semibold ${
+            className={`btn-tab-pill shrink-0 whitespace-nowrap rounded-xl px-4 py-2 text-xs font-semibold tabular-nums ${
               tab === item.id
                 ? 'is-active bg-[#2F4A3A] text-[#FCF9F4] shadow-sm'
-                : 'text-[#65594E] hover:text-[#2B241E]'
+                : 'text-[#65594E] hover:bg-[#F4EFE6] hover:text-[#2B241E]'
             }`}
           >
             {item.label}
@@ -331,24 +504,26 @@ export function AccountView({
 
       {/* 1. Seller Order Notifications */}
       {tab === 'notifications' && (
-        <div key="notifications" className="animate-tab-panel mt-6">
+        <div key="notifications" className="animate-tab-panel mt-5">
           {notifications.length === 0 ? (
-            <div className="editorial-card px-6 py-14 text-center">
-              <Bell className="mx-auto h-8 w-8 text-[#86786A]" />
-              <p className="mt-3 font-display text-lg font-semibold text-[#2B241E]">
+            <div className="rounded-2xl border border-[#DDD3C4] bg-[#FCF9F4] px-6 py-14 text-center">
+              <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl border border-[#DDD3C4] bg-[#F4EFE6] text-[#65594E]">
+                <Bell className="h-5 w-5" />
+              </div>
+              <p className="mt-4 font-display text-lg font-semibold text-[#2B241E]">
                 No order alerts yet
               </p>
-              <p className="mt-1 text-sm text-[#65594E]">
-                New orders appear here so you can coordinate the handover directly in chat.
+              <p className="mx-auto mt-1 max-w-sm text-sm text-[#65594E]">
+                New orders appear here so you can coordinate the campus handover directly in chat.
               </p>
             </div>
           ) : (
-            <div className="editorial-card divide-y divide-[#DDD3C4] overflow-hidden">
+            <div className="divide-y divide-[#ECE4D7] overflow-hidden rounded-2xl border border-[#DDD3C4] bg-[#FCF9F4]">
               {notifications.map((notif) => (
                 <div
                   key={notif.id}
-                  className={`flex flex-wrap items-center justify-between gap-4 p-5 ${
-                    notif.read ? 'bg-[#FCF9F4]' : 'bg-[#E9EFEA]/55'
+                  className={`flex flex-wrap items-center justify-between gap-4 p-5 transition-colors ${
+                    notif.read ? 'bg-[#FCF9F4]' : 'bg-[#E9EFEA]/65'
                   }`}
                 >
                   <div className="flex min-w-0 items-start gap-4">
@@ -363,7 +538,7 @@ export function AccountView({
                       <p className="truncate text-sm font-semibold text-[#2B241E]">
                         {!notif.read && (
                           <span className="mr-2 font-mono text-[11px] font-semibold text-[#2F4A3A] uppercase">
-                            New order ·
+                            New ·
                           </span>
                         )}
                         {notif.listingTitle} ·{' '}
@@ -371,9 +546,9 @@ export function AccountView({
                           {formatPrice(notif.amount)}
                         </span>
                       </p>
-                      <p className="mt-1 text-sm text-[#65594E]">{notif.message}</p>
+                      <p className="mt-1 text-sm text-[#4D4238]">{notif.message}</p>
                       <p className="mt-1 text-[11px] text-[#86786A]">
-                        Order {notif.orderId} · Contact details stay private
+                        Order {notif.orderId} · Phone numbers stay private
                       </p>
                     </div>
                   </div>
@@ -381,7 +556,7 @@ export function AccountView({
                     <button
                       type="button"
                       onClick={() => void onOpenNotificationChat(notif)}
-                      className="btn-kinetic inline-flex items-center gap-1.5 rounded-xl bg-[#2F4A3A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#23382C]"
+                      className="btn-kinetic inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#2F4A3A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#23382C]"
                     >
                       <MessageSquare className="h-3.5 w-3.5" />
                       Chat with buyer
@@ -390,7 +565,7 @@ export function AccountView({
                       <button
                         type="button"
                         onClick={() => void onMarkNotificationRead(notif.id)}
-                        className="btn-ghost-kinetic rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] px-3 py-2 text-xs font-medium text-[#2B241E] hover:border-[#2F4A3A]"
+                        className="btn-ghost-kinetic whitespace-nowrap rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] px-3 py-2 text-xs font-medium text-[#2B241E] hover:border-[#2F4A3A]"
                       >
                         Mark read
                       </button>
@@ -413,14 +588,14 @@ export function AccountView({
 
       {/* 2. My Listings */}
       {tab === 'listings' && (
-        <div key="listings" className="animate-tab-panel mt-6">
+        <div key="listings" className="animate-tab-panel mt-5">
           {myListings.length === 0 ? (
-            <div className="editorial-card px-6 py-14 text-center">
+            <div className="rounded-2xl border border-[#DDD3C4] bg-[#FCF9F4] px-6 py-14 text-center">
               <p className="font-display text-lg font-semibold text-[#2B241E]">
                 No active listings
               </p>
-              <p className="mt-1 text-sm text-[#65594E]">
-                Publish pre-owned books, electronics, apparel, or gear for students on campus.
+              <p className="mx-auto mt-1 max-w-sm text-sm text-[#65594E]">
+                Publish pre-owned books, electronics, apparel, or cycles for fellow students on campus.
               </p>
               <button
                 type="button"
@@ -431,13 +606,13 @@ export function AccountView({
               </button>
             </div>
           ) : (
-            <div className="editorial-card divide-y divide-[#DDD3C4] overflow-hidden">
+            <div className="divide-y divide-[#ECE4D7] overflow-hidden rounded-2xl border border-[#DDD3C4] bg-[#FCF9F4]">
               {myListings.map((lst) => {
                 const isSold = lst.status === 'sold';
                 return (
                   <div
                     key={lst.id}
-                    className="flex flex-wrap items-center justify-between gap-4 p-5"
+                    className="flex flex-wrap items-center justify-between gap-4 p-5 transition-colors hover:bg-[#F7F3EC]/60"
                   >
                     <div className="flex min-w-0 items-center gap-4">
                       <div className="h-14 w-16 shrink-0 overflow-hidden rounded-xl border border-[#DDD3C4] bg-[#ECE4D7]">
@@ -450,7 +625,10 @@ export function AccountView({
                       </div>
                       <div className="min-w-0">
                         <p className="text-xs text-[#65594E]">
-                          {CATEGORY_LABELS[lst.category]} · {lst.condition}
+                          {CATEGORY_LABELS[lst.category]} · {lst.condition} ·{' '}
+                          <span className={isSold ? 'font-semibold text-[#8E352E]' : 'font-semibold text-[#2B5B3F]'}>
+                            {isSold ? 'Sold' : 'Available'}
+                          </span>
                         </p>
                         <p className="mt-0.5 truncate font-display text-base font-semibold text-[#2B241E]">
                           {lst.title}
@@ -494,7 +672,7 @@ export function AccountView({
                         type="button"
                         aria-label={`Delete ${lst.title}`}
                         onClick={() => void onDeleteListing(lst.id)}
-                        className="btn-ghost-kinetic inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#DDD3C4] text-[#8E352E] hover:border-[#8E352E]"
+                        className="btn-ghost-kinetic inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] text-[#8E352E] hover:border-[#8E352E]"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -509,22 +687,29 @@ export function AccountView({
 
       {/* 3. Orders Placed */}
       {tab === 'orders' && (
-        <div key="orders" className="animate-tab-panel mt-6">
+        <div key="orders" className="animate-tab-panel mt-5">
           {ordersLoading ? (
-            <div className="editorial-card px-6 py-12 text-center text-sm text-[#65594E]">
+            <div className="rounded-2xl border border-[#DDD3C4] bg-[#FCF9F4] px-6 py-12 text-center text-sm text-[#65594E]">
               Loading orders...
             </div>
           ) : orders.length === 0 ? (
-            <div className="editorial-card px-6 py-14 text-center">
+            <div className="rounded-2xl border border-[#DDD3C4] bg-[#FCF9F4] px-6 py-14 text-center">
               <p className="font-display text-lg font-semibold text-[#2B241E]">
                 No purchases yet
               </p>
-              <p className="mt-1 text-sm text-[#65594E]">
-                Completed orders appear here with quick access to seller chat.
+              <p className="mx-auto mt-1 max-w-sm text-sm text-[#65594E]">
+                Completed orders appear here with receipts and quick access to seller chat.
               </p>
+              <button
+                type="button"
+                onClick={onGoShop}
+                className="btn-kinetic mt-5 rounded-xl bg-[#2F4A3A] px-6 py-2.5 text-sm font-semibold text-white hover:bg-[#23382C]"
+              >
+                Browse Shop
+              </button>
             </div>
           ) : (
-            <div className="editorial-card divide-y divide-[#DDD3C4] overflow-hidden">
+            <div className="divide-y divide-[#ECE4D7] overflow-hidden rounded-2xl border border-[#DDD3C4] bg-[#FCF9F4]">
               {orders.map((order) => {
                 const expanded = expandedOrderId === order.id;
                 const lineItems = orderItemsMap[order.id] || [];
@@ -570,7 +755,7 @@ export function AccountView({
                             {lineItems.map((line) => (
                               <li
                                 key={line.id}
-                                className="flex flex-wrap items-center justify-between gap-2 text-[#65594E]"
+                                className="flex flex-wrap items-center justify-between gap-2 text-[#4D4238]"
                               >
                                 <span>
                                   {line.title}
@@ -607,18 +792,18 @@ export function AccountView({
 
       {/* 4. Sales */}
       {tab === 'sales' && (
-        <div key="sales" className="animate-tab-panel mt-6">
+        <div key="sales" className="animate-tab-panel mt-5">
           {salesList.length === 0 ? (
-            <div className="editorial-card px-6 py-14 text-center">
+            <div className="rounded-2xl border border-[#DDD3C4] bg-[#FCF9F4] px-6 py-14 text-center">
               <p className="font-display text-lg font-semibold text-[#2B241E]">
                 No completed sales yet
               </p>
-              <p className="mt-1 text-sm text-[#65594E]">
+              <p className="mx-auto mt-1 max-w-sm text-sm text-[#65594E]">
                 When another student purchases one of your listings, it appears here.
               </p>
             </div>
           ) : (
-            <div className="editorial-card divide-y divide-[#DDD3C4] overflow-hidden">
+            <div className="divide-y divide-[#ECE4D7] overflow-hidden rounded-2xl border border-[#DDD3C4] bg-[#FCF9F4]">
               {salesList.map((sale) => (
                 <div
                   key={sale.id}
@@ -662,14 +847,16 @@ export function AccountView({
 
       {/* 5. Wishlist */}
       {tab === 'wishlist' && (
-        <div key="wishlist" className="animate-tab-panel mt-6">
+        <div key="wishlist" className="animate-tab-panel mt-5">
           {wishlistedItems.length === 0 ? (
-            <div className="editorial-card px-6 py-14 text-center">
-              <Heart className="mx-auto h-8 w-8 text-[#86786A]" />
-              <p className="mt-3 font-display text-lg font-semibold text-[#2B241E]">
+            <div className="rounded-2xl border border-[#DDD3C4] bg-[#FCF9F4] px-6 py-14 text-center">
+              <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl border border-[#DDD3C4] bg-[#F4EFE6] text-[#8E352E]">
+                <Heart className="h-5 w-5" />
+              </div>
+              <p className="mt-4 font-display text-lg font-semibold text-[#2B241E]">
                 Nothing saved yet
               </p>
-              <p className="mt-1 text-sm text-[#65594E]">
+              <p className="mx-auto mt-1 max-w-sm text-sm text-[#65594E]">
                 Save items you want to revisit while browsing Shop.
               </p>
               <button
@@ -681,16 +868,16 @@ export function AccountView({
               </button>
             </div>
           ) : (
-            <div className="editorial-card divide-y divide-[#DDD3C4] overflow-hidden">
+            <div className="divide-y divide-[#ECE4D7] overflow-hidden rounded-2xl border border-[#DDD3C4] bg-[#FCF9F4]">
               {wishlistedItems.map((item) => (
                 <div
                   key={item.id}
-                  className="flex flex-wrap items-center justify-between gap-4 p-5"
+                  className="flex flex-wrap items-center justify-between gap-4 p-5 transition-colors hover:bg-[#F7F3EC]/60"
                 >
                   <button
                     type="button"
                     onClick={() => onOpenProduct(item)}
-                    className="flex min-w-0 items-center gap-4 text-left hover:opacity-80"
+                    className="flex min-w-0 items-center gap-4 text-left hover:opacity-85"
                   >
                     <div className="h-14 w-16 shrink-0 overflow-hidden rounded-xl border border-[#DDD3C4] bg-[#ECE4D7]">
                       <ProductMedia
@@ -726,7 +913,7 @@ export function AccountView({
                     <button
                       type="button"
                       onClick={() => onToggleSave(item.id)}
-                      className="btn-ghost-kinetic rounded-xl border border-[#DDD3C4] px-3.5 py-2 text-xs font-medium text-[#8E352E] hover:border-[#8E352E]"
+                      className="btn-ghost-kinetic rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] px-3.5 py-2 text-xs font-medium text-[#8E352E] hover:border-[#8E352E]"
                     >
                       Remove
                     </button>
@@ -736,95 +923,6 @@ export function AccountView({
             </div>
           )}
         </div>
-      )}
-
-      {/* 6. Private Profile Details */}
-      {tab === 'profile' && (
-        <form key="profile" onSubmit={handleSaveProfile} className="animate-tab-panel editorial-card mt-6 max-w-2xl space-y-4 p-6 sm:p-8">
-          <p className="text-xs leading-relaxed text-[#65594E]">
-            Your phone number and email are kept strictly private and never appear in chats or listings. Fields marked with <span className="text-[#8E352E]">*</span> are required.
-          </p>
-          <div>
-            <label htmlFor="prof-name" className="text-xs font-semibold text-[#2B241E]">
-              Display name <span className="text-[#8E352E]">*</span>
-            </label>
-            <input
-              id="prof-name"
-              required
-              maxLength={BLUEPRINT_LIMITS.maxDisplayName}
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              className="mt-1.5 w-full rounded-xl border border-[#DDD3C4] bg-[#F4EFE6]/70 px-4 py-2.5 text-sm text-[#2B241E]"
-            />
-          </div>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label htmlFor="prof-major" className="text-xs font-semibold text-[#2B241E]">
-                Department / Branch <span className="text-[#8E352E]">*</span>
-              </label>
-              <input
-                id="prof-major"
-                required
-                maxLength={80}
-                value={major}
-                onChange={(e) => setMajor(e.target.value)}
-                placeholder="Computer Science"
-                className="mt-1.5 w-full rounded-xl border border-[#DDD3C4] bg-[#F4EFE6]/70 px-4 py-2.5 text-sm text-[#2B241E]"
-              />
-            </div>
-            <div>
-              <label htmlFor="prof-year" className="text-xs font-semibold text-[#2B241E]">
-                Year <span className="text-[#8E352E]">*</span>
-              </label>
-              <input
-                id="prof-year"
-                required
-                maxLength={32}
-                value={campusYear}
-                onChange={(e) => setCampusYear(e.target.value)}
-                placeholder="3rd Year"
-                className="mt-1.5 w-full rounded-xl border border-[#DDD3C4] bg-[#F4EFE6]/70 px-4 py-2.5 text-sm text-[#2B241E]"
-              />
-            </div>
-          </div>
-          <div>
-            <label htmlFor="prof-college" className="text-xs font-semibold text-[#2B241E]">
-              College name <span className="text-[#8E352E]">*</span>
-            </label>
-            <input
-              id="prof-college"
-              required
-              maxLength={BLUEPRINT_LIMITS.maxCollegeName}
-              value={collegeName}
-              onChange={(e) => setCollegeName(e.target.value)}
-              placeholder="Your college or university"
-              className="mt-1.5 w-full rounded-xl border border-[#DDD3C4] bg-[#F4EFE6]/70 px-4 py-2.5 text-sm text-[#2B241E]"
-            />
-          </div>
-          <div>
-            <label htmlFor="prof-phone" className="text-xs font-semibold text-[#2B241E]">
-              Phone <span className="font-normal text-[#86786A]">(optional · private, never shown in chat)</span>
-            </label>
-            <input
-              id="prof-phone"
-              maxLength={BLUEPRINT_LIMITS.maxPhone}
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              placeholder="+91 98765 43210"
-              className="mt-1.5 w-full rounded-xl border border-[#DDD3C4] bg-[#F4EFE6]/70 px-4 py-2.5 text-sm text-[#2B241E]"
-            />
-          </div>
-          <div className="flex flex-wrap items-center gap-4 pt-2">
-            <button
-              type="submit"
-              disabled={savingProfile}
-              className="btn-kinetic min-h-[44px] rounded-xl bg-[#2F4A3A] px-6 py-2.5 text-sm font-semibold text-white hover:bg-[#23382C] disabled:opacity-50"
-            >
-              {savingProfile ? 'Saving...' : 'Save details'}
-            </button>
-            {profileNotice && <p className="text-xs font-medium text-[#2F4A3A]">{profileNotice}</p>}
-          </div>
-        </form>
       )}
     </section>
   );
