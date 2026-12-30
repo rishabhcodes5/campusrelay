@@ -229,9 +229,14 @@ async function sendWithSmtp(
   const info = await transporter.sendMail({
     from,
     to,
+    envelope: { from: user, to },
     subject,
     text,
     html,
+    headers: {
+      'Auto-Submitted': 'auto-generated',
+      'X-Auto-Response-Suppress': 'OOF, AutoReply',
+    },
   });
   const acceptedCount = Array.isArray(info.accepted) ? info.accepted.length : 0;
   const rejectedList = Array.isArray(info.rejected) ? info.rejected.map(String) : [];
@@ -336,18 +341,33 @@ async function sendViaSmtpWithFallback(
 
 async function sendOtpEmail(recipientEmail: string, code: string): Promise<void> {
   const cfg = getEmailConfig();
-  const subject = `${code} is your CampusRelay verification code`;
-  const textBody = `Your CampusRelay email verification code is ${code}.\n\nThis code expires in 10 minutes. If you did not request this, you can safely ignore this email.`;
+  const subject = `Your CampusRelay verification code: ${code}`;
+  const textBody = [
+    'Hi there,',
+    '',
+    `Your CampusRelay verification code is: ${code}`,
+    '',
+    'Enter this 6-digit code in the CampusRelay sign-up form to verify your email and finish creating your account. This code expires in 10 minutes.',
+    '',
+    'If you did not request this email, you can safely ignore it.',
+    '',
+    'CampusRelay Team',
+  ].join('\n');
   const htmlBody = [
-    '<div style="font-family: -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif; background:#F4EFE6; padding:32px 16px; color:#2B241E;">',
-    '<div style="max-width:460px; margin:0 auto; background:#FCF9F4; border:1px solid #DDD3C4; border-radius:16px; padding:28px;">',
-    '<p style="margin:0; font-size:11px; letter-spacing:0.14em; text-transform:uppercase; color:#8C6A43; font-weight:600;">CampusRelay</p>',
-    '<h1 style="margin:8px 0 12px; font-size:22px; color:#2B241E;">Verify your email address</h1>',
-    '<p style="margin:0 0 20px; font-size:14px; line-height:1.5; color:#65594E;">Enter this 6-digit code in the CampusRelay sign-up form to verify your email and finish creating your account:</p>',
-    `<div style="background:#F4EFE6; border:1px solid #C7B9A5; border-radius:12px; padding:16px; text-align:center; font-size:28px; font-weight:700; letter-spacing:0.35em; color:#2F4A3A; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;">${code}</div>`,
-    '<p style="margin:20px 0 0; font-size:12px; line-height:1.5; color:#86786A;">This code expires in 10 minutes. If you did not request this code, you can ignore this email.</p>',
+    '<!DOCTYPE html>',
+    '<html lang="en">',
+    '<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>CampusRelay Verification Code</title></head>',
+    '<body style="margin:0; padding:24px 16px; background:#F4EFE6; font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Arial,sans-serif; color:#2B241E;">',
+    '<div style="max-width:460px; margin:0 auto; background:#FCF9F4; border:1px solid #DDD3C4; border-radius:12px; padding:24px;">',
+    '<p style="margin:0 0 8px; font-size:12px; font-weight:600; color:#8C6A43;">CampusRelay</p>',
+    '<h1 style="margin:0 0 12px; font-size:20px; font-weight:600; color:#2B241E;">Verify your email address</h1>',
+    '<p style="margin:0 0 16px; font-size:14px; line-height:1.5; color:#4A4036;">Hi there, enter the 6-digit code below in the CampusRelay sign-up form to verify your email and finish creating your account:</p>',
+    `<p style="margin:0 0 16px; padding:14px; background:#F4EFE6; border:1px solid #C7B9A5; border-radius:8px; text-align:center; font-size:26px; font-weight:700; letter-spacing:4px; color:#2F4A3A; font-family:ui-monospace,SFMono-Regular,Menlo,monospace;">${code}</p>`,
+    '<p style="margin:0 0 12px; font-size:13px; line-height:1.5; color:#65594E;">This code expires in 10 minutes. If you did not request this email, you can safely ignore it.</p>',
+    '<p style="margin:0; font-size:12px; color:#86786A;">CampusRelay Team</p>',
     '</div>',
-    '</div>',
+    '</body>',
+    '</html>',
   ].join('');
 
   if (cfg.provider === 'resend') {
