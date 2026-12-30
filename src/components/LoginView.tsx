@@ -29,6 +29,9 @@ import { RippleButton } from './MotionPrimitives';
 type AuthMethod = 'email' | 'google';
 type EmailMode = 'signin' | 'signup';
 
+// Temporarily hidden — flip to true to re-enable email OTP verification on signup
+const REQUIRE_EMAIL_OTP = false;
+
 const YEAR_OPTIONS = [
   '1st Year',
   '2nd Year',
@@ -315,20 +318,21 @@ export function LoginView({
       return;
     }
 
-    // Signup step 1: send 6-digit OTP to email (account is NOT created yet)
-    if (!otpSent) {
+    // Signup step 1 (when OTP is enabled): send 6-digit OTP to email before account creation
+    if (REQUIRE_EMAIL_OTP && !otpSent) {
       await requestEmailOtp();
       return;
     }
 
-    // Signup step 2: verify OTP then create account
+    // Validate mandatory signup fields
     const validationErr = validateSignupFields();
     if (validationErr) {
       setError(validationErr);
       return;
     }
+
     const cleanOtp = otpCode.replace(/\D/g, '');
-    if (cleanOtp.length !== 6) {
+    if (REQUIRE_EMAIL_OTP && cleanOtp.length !== 6) {
       setError('Please enter the 6-digit OTP sent to your email.');
       return;
     }
@@ -338,40 +342,42 @@ export function LoginView({
     setProviderDisabled(false);
     setNotice('');
     try {
-      const verifyResp = await fetch('/api/auth/email-otp/verify', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        body: JSON.stringify({
-          email: email.trim().toLowerCase(),
-          code: cleanOtp,
-          otpToken,
-        }),
-      });
-      const verifyType = verifyResp.headers.get('content-type') || '';
-      if (!verifyType.includes('application/json')) {
-        setError('Verification service did not respond properly. Please refresh this page and try again.');
-        setBusy(false);
-        return;
-      }
-      const verifyData = (await verifyResp.json().catch(() => ({}))) as {
-        verified?: boolean;
-        error?: unknown;
-        message?: unknown;
-      };
-      if (!verifyResp.ok || !verifyData.verified) {
-        setError(
-          extractApiErrorMessage(
-            verifyData,
-            'OTP verification failed. Please check the code and try again.',
-            verifyResp.ok ? undefined : verifyResp.status
-          )
-        );
-        setBusy(false);
-        return;
+      if (REQUIRE_EMAIL_OTP) {
+        const verifyResp = await fetch('/api/auth/email-otp/verify', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({
+            email: email.trim().toLowerCase(),
+            code: cleanOtp,
+            otpToken,
+          }),
+        });
+        const verifyType = verifyResp.headers.get('content-type') || '';
+        if (!verifyType.includes('application/json')) {
+          setError('Verification service did not respond properly. Please refresh this page and try again.');
+          setBusy(false);
+          return;
+        }
+        const verifyData = (await verifyResp.json().catch(() => ({}))) as {
+          verified?: boolean;
+          error?: unknown;
+          message?: unknown;
+        };
+        if (!verifyResp.ok || !verifyData.verified) {
+          setError(
+            extractApiErrorMessage(
+              verifyData,
+              'OTP verification failed. Please check the code and try again.',
+              verifyResp.ok ? undefined : verifyResp.status
+            )
+          );
+          setBusy(false);
+          return;
+        }
       }
 
       const cleanName = fullName.trim().slice(0, BLUEPRINT_LIMITS.maxDisplayName);
@@ -398,7 +404,11 @@ export function LoginView({
       if (syncResult.error) {
         setNotice(`Account created, but profile sync had an issue: ${syncResult.error}`);
       } else {
-        onAuthSuccess?.('Email verified and account created. Welcome to CampusRelay.');
+        onAuthSuccess?.(
+          REQUIRE_EMAIL_OTP
+            ? 'Email verified and account created. Welcome to CampusRelay.'
+            : 'Account created. Welcome to CampusRelay.'
+        );
       }
     } catch (err) {
       setProviderDisabled(isOperationDisabledError(err));
@@ -477,7 +487,7 @@ export function LoginView({
           role="alert"
           className="mt-4 rounded-xl border border-[#E3B8B2] bg-[#FDF2F0] px-3.5 py-2.5 text-xs leading-relaxed text-[#8E352E]"
         >
-          <p className="break-words">{typeof error === 'string' ? error : 'Could not send OTP right now. Please try again.'}</p>
+          <p className="break-words">{typeof error === 'string' ? error : 'Something went wrong. Please try again.'}</p>
           {providerDisabled && method !== 'google' && (
             <button
               type="button"
@@ -597,7 +607,7 @@ export function LoginView({
               <label htmlFor="auth-email" className="text-xs font-semibold text-[#2B241E]">
                 Email address <span className="text-[#8E352E]">*</span>
               </label>
-              {emailMode === 'signup' && otpSent && (
+              {REQUIRE_EMAIL_OTP && emailMode === 'signup' && otpSent && (
                 <button
                   type="button"
                   disabled={busy}
@@ -666,7 +676,7 @@ export function LoginView({
           </div>
 
           {/* OTP Verification Box revealed after clicking Send OTP */}
-          {emailMode === 'signup' && otpSent && (
+          {REQUIRE_EMAIL_OTP && emailMode === 'signup' && otpSent && (
             <div className="rounded-xl border border-[#C7D9CB] bg-[#EEF4EE]/65 p-3.5">
               <div className="flex items-center justify-between gap-2">
                 <label htmlFor="auth-email-otp" className="text-xs font-semibold text-[#234B32]">
@@ -712,9 +722,11 @@ export function LoginView({
                 <span>
                   {emailMode === 'signin'
                     ? 'Sign in with Email'
-                    : otpSent
-                      ? 'Verify & Create Account'
-                      : 'Send OTP'}
+                    : REQUIRE_EMAIL_OTP
+                      ? otpSent
+                        ? 'Verify & Create Account'
+                        : 'Send OTP'
+                      : 'Create Account'}
                 </span>
                 <ArrowRight className="h-4 w-4" />
               </span>
