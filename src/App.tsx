@@ -29,9 +29,15 @@ import {
   OperationType,
   parseFirestoreUserMessage,
 } from './lib/firebase';
-import { formatAuthErrorMessage, syncUserProfileToFirestore } from './lib/authHelpers';
+import {
+  fetchUserProfileFromFirestore,
+  formatAuthErrorMessage,
+  isGoogleAuthUser,
+  isProfileComplete,
+} from './lib/authHelpers';
 import { readUploadedImagesMap, removeListingImages } from './lib/listingImages';
 import { AmbientBackdrop } from './components/AmbientBackdrop';
+import { CompleteProfileModal } from './components/CompleteProfileModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Footer } from './components/Footer';
 import { Header } from './components/Header';
@@ -143,6 +149,9 @@ function QuadMarketApp() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [profileChecked, setProfileChecked] = useState(false);
+  const [pendingProfileSetup, setPendingProfileSetup] = useState(false);
+  const authSeqRef = useRef(0);
 
   const [sampleListings, setSampleListings] = useState<StudentListing[]>(SAMPLE_STUDENT_LISTINGS);
   const [localConversations, setLocalConversations] = useState<ConversationRecord[]>([]);
@@ -184,17 +193,21 @@ function QuadMarketApp() {
   const activeUid = user?.uid ?? null;
 
   const showToast = useCallback((message: string) => {
-    setToast(message);
+    const safeMsg = typeof message === 'string' ? message : 'Something went wrong. Please try again.';
+    setToast(safeMsg);
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => setToast(''), 2800);
   }, []);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
+      const seq = ++authSeqRef.current;
       setUser(nextUser);
       setAuthReady(true);
       if (!nextUser) {
         setProfile(null);
+        setProfileChecked(true);
+        setPendingProfileSetup(false);
         setCartItems(readGuestCart());
         setSavedIds(readLocalWishlist());
         setBuyerConvs([]);
@@ -203,19 +216,46 @@ function QuadMarketApp() {
         return;
       }
 
-      const syncResult = await syncUserProfileToFirestore(nextUser);
-      if (syncResult.profile) {
-        setProfile(syncResult.profile);
-      } else if (syncResult.error) {
+      setProfileChecked(false);
+      setPendingProfileSetup(false);
+
+      const profileResult = await fetchUserProfileFromFirestore(nextUser.uid);
+      if (authSeqRef.current !== seq) return;
+
+      if (profileResult.error) {
         setProfile(null);
-        showToast(syncResult.error);
+        setPendingProfileSetup(false);
+        setProfileChecked(true);
+        showToast(profileResult.error);
+        return;
       }
 
+      if (profileResult.profile && isProfileComplete(profileResult.profile)) {
+        setProfile(profileResult.profile);
+        setPendingProfileSetup(false);
+      } else if (isGoogleAuthUser(nextUser)) {
+        setProfile(profileResult.profile);
+        setPendingProfileSetup(true);
+      } else {
+        setProfile(profileResult.profile);
+        setPendingProfileSetup(false);
+      }
+      setProfileChecked(true);
+    });
+    return unsubscribe;
+  }, [showToast]);
+
+  useEffect(() => {
+    if (!authReady || !user || !profileChecked || pendingProfileSetup) return;
+    let cancelled = false;
+
+    const loadPrivateData = async () => {
       try {
-        const cartPath = `users/${nextUser.uid}/cartItems`;
+        const cartPath = `users/${user.uid}/cartItems`;
         const cartSnap = await getDocs(
-          query(collection(db, cartPath), where('userId', '==', nextUser.uid), limit(30))
+          query(collection(db, cartPath), where('userId', '==', user.uid), limit(30))
         );
+        if (cancelled) return;
         const dbItems = cartSnap.docs.map((d) => d.data() as CartEntry);
         if (dbItems.length > 0) {
           setCartItems(dbItems);
@@ -224,24 +264,29 @@ function QuadMarketApp() {
         }
       } catch (err) {
         console.error('Cart load error:', err);
-        setCartItems(readGuestCart());
+        if (!cancelled) setCartItems(readGuestCart());
       }
 
       try {
-        const wishPath = `users/${nextUser.uid}/wishlist`;
+        const wishPath = `users/${user.uid}/wishlist`;
         const wishSnap = await getDocs(
-          query(collection(db, wishPath), where('userId', '==', nextUser.uid), limit(50))
+          query(collection(db, wishPath), where('userId', '==', user.uid), limit(50))
         );
+        if (cancelled) return;
         const ids = wishSnap.docs.map((d) => d.id);
         setSavedIds(ids);
         writeLocalWishlist(ids);
       } catch (err) {
         console.error('Wishlist load error:', err);
-        setSavedIds(readLocalWishlist());
+        if (!cancelled) setSavedIds(readLocalWishlist());
       }
-    });
-    return unsubscribe;
-  }, [showToast]);
+    };
+
+    void loadPrivateData();
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, user?.uid, profileChecked, pendingProfileSetup]);
 
   const loadListings = useCallback(async () => {
     setListingsLoading(true);
@@ -271,7 +316,7 @@ function QuadMarketApp() {
   }, [loadListings]);
 
   useEffect(() => {
-    if (!authReady || !user) return;
+    if (!authReady || !user || !profileChecked || pendingProfileSetup) return;
     const uid = user.uid;
 
     const qBuyer = query(
@@ -331,7 +376,7 @@ function QuadMarketApp() {
       unsubSeller();
       unsubNotifs();
     };
-  }, [authReady, user?.uid]);
+  }, [authReady, user?.uid, profileChecked, pendingProfileSetup]);
 
   const conversations = useMemo(() => {
     const map = new Map<string, ConversationRecord>();
@@ -361,10 +406,10 @@ function QuadMarketApp() {
   const handleSignIn = useCallback(async () => {
     try {
       const credential = await signInWithPopup(auth, googleProvider);
-      const syncResult = await syncUserProfileToFirestore(credential.user);
-      if (syncResult.error) {
-        showToast(syncResult.error);
-      } else {
+      const profileResult = await fetchUserProfileFromFirestore(credential.user.uid);
+      if (profileResult.error) {
+        showToast(profileResult.error);
+      } else if (profileResult.profile && isProfileComplete(profileResult.profile)) {
         showToast('Welcome back.');
       }
     } catch (err) {
@@ -1429,6 +1474,25 @@ function QuadMarketApp() {
           />
 
           <FlyingCartOverlay items={flyingItems} />
+
+          {user && authReady && profileChecked && pendingProfileSetup && (
+            <CompleteProfileModal
+              user={user}
+              existingProfile={profile}
+              onComplete={(saved) => {
+                setProfile(saved);
+                setPendingProfileSetup(false);
+                setProfileChecked(true);
+                showToast('Account created. Welcome to CampusRelay.');
+              }}
+              onCancel={() => {
+                setPendingProfileSetup(false);
+                setProfile(null);
+                setProfileChecked(true);
+                showToast('Account setup canceled.');
+              }}
+            />
+          )}
 
           {toast && (
             <div

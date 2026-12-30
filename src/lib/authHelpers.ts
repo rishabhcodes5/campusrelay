@@ -79,6 +79,47 @@ export interface ProfileSyncResult {
   error?: string;
 }
 
+export const YEAR_OPTIONS = [
+  '1st Year',
+  '2nd Year',
+  '3rd Year',
+  '4th Year',
+  '5th Year',
+  'Postgraduate',
+  'PhD / Other',
+] as const;
+
+export function isProfileComplete(profile: UserProfile | null): boolean {
+  return Boolean(
+    profile &&
+      profile.displayName?.trim() &&
+      profile.major?.trim() &&
+      profile.campusYear?.trim() &&
+      profile.collegeName?.trim()
+  );
+}
+
+export function isGoogleAuthUser(user: User | null): boolean {
+  if (!user) return false;
+  return user.providerData.some((info) => info.providerId === 'google.com');
+}
+
+export async function fetchUserProfileFromFirestore(uid: string): Promise<ProfileSyncResult> {
+  try {
+    const snap = await getDoc(doc(db, 'users', uid));
+    if (!snap.exists()) {
+      return { profile: null };
+    }
+    return { profile: snap.data() as UserProfile };
+  } catch (err) {
+    console.error('Profile fetch error:', err);
+    return {
+      profile: null,
+      error: parseFirestoreUserMessage(err),
+    };
+  }
+}
+
 export function buildDefaultDisplayName(user: User, preferredName?: string): string {
   const fromPreferred = (preferredName || '').trim();
   if (fromPreferred) return fromPreferred.slice(0, BLUEPRINT_LIMITS.maxDisplayName);

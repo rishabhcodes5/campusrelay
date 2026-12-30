@@ -19,8 +19,11 @@ import {
 } from 'firebase/auth';
 import { auth, googleProvider } from '../lib/firebase';
 import {
+  fetchUserProfileFromFirestore,
   formatAuthErrorMessage,
+  isProfileComplete,
   syncUserProfileToFirestore,
+  YEAR_OPTIONS,
 } from '../lib/authHelpers';
 import { BLUEPRINT_LIMITS } from '../types/marketplace';
 import type { UserProfile } from '../types/marketplace';
@@ -31,16 +34,6 @@ type EmailMode = 'signin' | 'signup';
 
 // Temporarily hidden — flip to true to re-enable email OTP verification on signup
 const REQUIRE_EMAIL_OTP = false;
-
-const YEAR_OPTIONS = [
-  '1st Year',
-  '2nd Year',
-  '3rd Year',
-  '4th Year',
-  '5th Year',
-  'Postgraduate',
-  'PhD / Other',
-];
 
 function extractApiErrorMessage(payload: unknown, fallback: string, status?: number): string {
   if (!payload || typeof payload !== 'object') {
@@ -171,15 +164,15 @@ export function LoginView({
     setNotice('');
     try {
       const credential = await signInWithPopup(auth, googleProvider);
-      const syncResult = await syncUserProfileToFirestore(credential.user);
-      if (syncResult.profile) {
-        onProfileSaved?.(syncResult.profile);
-      }
-      if (syncResult.error) {
-        setNotice(`Signed in, but profile sync had an issue: ${syncResult.error}`);
-      } else {
+      const profileResult = await fetchUserProfileFromFirestore(credential.user.uid);
+      if (profileResult.error) {
+        setNotice(`Signed in, but profile sync had an issue: ${profileResult.error}`);
+      } else if (profileResult.profile && isProfileComplete(profileResult.profile)) {
+        onProfileSaved?.(profileResult.profile);
         onAuthSuccess?.('Welcome back.');
       }
+      // For new or incomplete Google accounts, App.tsx opens CompleteProfileModal
+      // to collect personal details before creating the account in Firestore.
     } catch (err) {
       setProviderDisabled(isOperationDisabledError(err));
       setError(formatAuthErrorMessage(err, 'google'));
