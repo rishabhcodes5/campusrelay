@@ -2,13 +2,26 @@ const UPLOADED_IMAGES_KEY = 'quadmarket_uploaded_images_v1';
 
 export type UploadedImagesMap = Record<string, string[]>;
 
+function isSafeImageUrl(url: unknown): url is string {
+  if (typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  return /^data:image\/(jpeg|jpg|png|webp|gif);base64,/i.test(trimmed) || /^https:\/\//i.test(trimmed);
+}
+
 export function readUploadedImagesMap(): UploadedImagesMap {
   try {
     const raw = localStorage.getItem(UPLOADED_IMAGES_KEY);
     if (!raw) return {};
     const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return {};
-    return parsed as UploadedImagesMap;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const clean: UploadedImagesMap = {};
+    for (const [id, urls] of Object.entries(parsed as Record<string, unknown>)) {
+      if (Array.isArray(urls)) {
+        const safeUrls = urls.filter(isSafeImageUrl);
+        if (safeUrls.length > 0) clean[id] = safeUrls;
+      }
+    }
+    return clean;
   } catch {
     return {};
   }

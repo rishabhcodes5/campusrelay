@@ -154,6 +154,12 @@ function calculateTotals(
 
 const app = express();
 app.disable('x-powered-by');
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  next();
+});
 app.use(express.json({ limit: '128kb' }));
 
 app.get('/api/auth/email-otp/status', (_req: Request, res: Response) => {
@@ -267,8 +273,12 @@ app.post('/api/payments/create-intent', (req: Request, res: Response) => {
 
     // Prevent unbounded growth in long-running containers
     if (intents.size > 500) {
-      const firstKey = intents.keys().next().value;
-      if (firstKey) intents.delete(firstKey);
+      const firstEntry = intents.entries().next().value;
+      if (firstEntry) {
+        const [oldId, oldIntent] = firstEntry;
+        intents.delete(oldId);
+        idempotencyIndex.delete(oldIntent.idempotencyKey);
+      }
     }
 
     res.status(201).json({

@@ -4,5 +4,22 @@ dist/
 coverage/
 .DS_Store
 *.log
-.env*
+
+# Environment variables and secrets
+.env
+.env.*
 !.env.example
+
+# Keys, certificates, and credentials
+*.pem
+*.key
+*.p12
+*.pfx
+*service-account*.json
+*credentials*.json
+secrets/
+
+# Hosting and local workspace metadata
+.vercel/
+.aistudio/
+security_spec.md

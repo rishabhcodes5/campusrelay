@@ -462,7 +462,7 @@ export async function handleSendEmailOtp(
       typeof err === 'object' && err !== null && 'code' in err
         ? String((err as { code?: unknown }).code || '')
         : '';
-    console.error('OTP email delivery failed:', errCode || rawMsg || 'Unknown error');
+    console.error('OTP email delivery failed:', errCode || 'delivery_error');
     if (errCode === 'RESEND_OWNER_ONLY') {
       return {
         status: 403,
@@ -686,6 +686,7 @@ export function parseRequestBody(req: ApiRequestLike): Record<string, unknown> {
 export function sendJson(res: ApiResponseLike, status: number, payload: unknown): void {
   res.setHeader?.('Content-Type', 'application/json; charset=utf-8');
   res.setHeader?.('Cache-Control', 'no-store');
+  res.setHeader?.('X-Content-Type-Options', 'nosniff');
   if (typeof res.status === 'function') {
     res.status(status).json(payload);
     return;

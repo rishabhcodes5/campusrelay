@@ -22,7 +22,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       const parsed = JSON.parse(error.message) as { error?: string; path?: string };
       if (parsed.error) {
         readable = parsed.error.includes('permission')
-          ? `Permission error accessing ${parsed.path || 'data'}. Please sign in and try again.`
+          ? 'You do not have permission to access this data. Please sign in and try again.'
           : parsed.error;
       }
     } catch {
