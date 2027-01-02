@@ -181,7 +181,7 @@ app.get('/api/payments/status', (_req: Request, res: Response) => {
     gateway: HAS_STRIPE ? 'stripe' : 'test',
     currency: 'INR',
     stripeConfigured: HAS_STRIPE,
-    supportedMethods: ['upi', 'card', 'cod'],
+    supportedMethods: ['cod'],
     promoHints: [
       { code: 'CAMPUS10', description: '10% off orders ₹500+' },
       { code: 'FINALS15', description: '15% off orders ₹1,500+' },

@@ -727,11 +727,9 @@ export function AccountView({
                       </div>
                       <div className="flex items-center gap-4">
                         <span className="text-xs font-semibold text-[#2B5B3F]">
-                          {order.paymentStatus === 'verified_stripe'
-                            ? 'Paid (Stripe)'
-                            : order.paymentStatus === 'verified_test'
-                            ? 'Confirmed (Test Mode)'
-                            : 'Pay at meetup'}
+                          {order.paymentStatus === 'pending_pickup'
+                            ? 'Pay at meetup'
+                            : 'Confirmed'}
                         </span>
                         <span className="font-mono text-sm font-semibold tabular-nums text-[#2B241E]">
                           {formatPrice(order.total)}

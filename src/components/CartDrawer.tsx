@@ -44,11 +44,6 @@ interface CartDrawerProps {
   onOrderPlaced?: (sellerCount: number) => void;
 }
 
-interface GatewayStatus {
-  gateway: 'stripe' | 'test';
-  stripeConfigured: boolean;
-}
-
 interface ConfirmedReceipt {
   orderId: string;
   paymentReference: string;
@@ -79,20 +74,12 @@ export function CartDrawer({
   onOrderPlaced,
 }: CartDrawerProps) {
   const [step, setStep] = useState<'cart' | 'checkout' | 'confirmed'>('cart');
-  const [gateway, setGateway] = useState<GatewayStatus>({
-    gateway: 'test',
-    stripeConfigured: false,
-  });
   const [promoInput, setPromoInput] = useState('');
   const [appliedPromo, setAppliedPromo] = useState('');
   const [promoMessage, setPromoMessage] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('upi');
+  const paymentMethod: PaymentMethod = 'cod';
   const [buyerName, setBuyerName] = useState('');
   const [phone, setPhone] = useState('');
-  const [cardNumber, setCardNumber] = useState('');
-  const [expiry, setExpiry] = useState('');
-  const [cvc, setCvc] = useState('');
-  const [upiId, setUpiId] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [receipt, setReceipt] = useState<ConfirmedReceipt | null>(null);
@@ -106,19 +93,6 @@ export function CartDrawer({
     if (!open) return;
     setBuyerName((prev) => prev || profile?.displayName || user?.displayName || '');
     setPhone((prev) => prev || profile?.phone || user?.phoneNumber || '');
-    fetch('/api/payments/status')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data && (data.gateway === 'stripe' || data.gateway === 'test')) {
-          setGateway({
-            gateway: data.gateway,
-            stripeConfigured: Boolean(data.stripeConfigured),
-          });
-        }
-      })
-      .catch(() => {
-        // Keep test-mode default if status endpoint is unreachable
-      });
   }, [open, user, profile]);
 
   if (!open) return null;
@@ -159,17 +133,6 @@ export function CartDrawer({
       setAppliedPromo('');
       setPromoMessage('That code didn’t work. Try CAMPUS10 or FINALS15.');
     }
-  };
-
-  const formatCardInput = (raw: string) => {
-    const digits = raw.replace(/\D/g, '').slice(0, 16);
-    return digits.replace(/(\d{4})(?=\d)/g, '$1 ');
-  };
-
-  const formatExpiryInput = (raw: string) => {
-    const digits = raw.replace(/\D/g, '').slice(0, 4);
-    if (digits.length <= 2) return digits;
-    return `${digits.slice(0, 2)}/${digits.slice(2)}`;
   };
 
   const handleCheckoutSubmit = async (e: React.FormEvent) => {
@@ -240,10 +203,6 @@ export function CartDrawer({
           intentId: intentData.intentId,
           signature: intentData.signature,
           buyerId: uid,
-          cardNumber,
-          expiry,
-          cvc,
-          upiId,
         }),
       });
       const confirmData = (await confirmRes.json().catch(() => ({}))) as {
@@ -365,10 +324,6 @@ export function CartDrawer({
         itemCount: confirmData.itemCount,
         sellers: sellerTargets,
       });
-      setCardNumber('');
-      setExpiry('');
-      setCvc('');
-      setUpiId('');
 
       if (sellerTargets.length > 0 && onEnsureOrderChats) {
         void onEnsureOrderChats(sellerTargets);
@@ -573,88 +528,35 @@ export function CartDrawer({
 
               <div className="rounded-2xl border border-[#DDD3C4] bg-[#F4EFE6]/65 p-4">
                 <p className="text-xs font-semibold tracking-[0.08em] text-[#86786A] uppercase">
-                  Payment Method
+                  Handover &amp; Payment
                 </p>
-                <div className="mt-3 grid grid-cols-3 gap-2">
-                  {(
-                    [
-                      { id: 'upi', label: 'UPI' },
-                      { id: 'card', label: 'Card' },
-                      { id: 'cod', label: 'At Meetup' },
-                    ] as const
-                  ).map((method) => (
-                    <button
-                      key={method.id}
-                      type="button"
-                      onClick={() => setPaymentMethod(method.id)}
-                      className={`rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
-                        paymentMethod === method.id
-                          ? 'border-[#2F4A3A] bg-[#2F4A3A] text-[#FCF9F4]'
-                          : 'border-[#DDD3C4] bg-[#FCF9F4] text-[#2B241E]'
-                      }`}
-                    >
-                      {method.label}
-                    </button>
-                  ))}
+                <div className="mt-3 rounded-xl border border-[#2F4A3A] bg-[#2F4A3A] px-3.5 py-2.5 text-center text-xs font-semibold text-[#FCF9F4]">
+                  Pay at Meetup
                 </div>
-
-                {paymentMethod === 'upi' && (
-                  <div className="mt-3">
-                    <input
-                      aria-label="UPI ID"
-                      required
-                      value={upiId}
-                      onChange={(e) => setUpiId(e.target.value)}
-                      placeholder="yourname@okaxis"
-                      className="w-full rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] px-3.5 py-2.5 font-mono text-sm text-[#2B241E]"
-                    />
-                  </div>
-                )}
-
-                {paymentMethod === 'card' && (
-                  <div className="mt-3 space-y-2.5">
-                    <input
-                      aria-label="Card number"
-                      required
-                      inputMode="numeric"
-                      value={cardNumber}
-                      onChange={(e) => setCardNumber(formatCardInput(e.target.value))}
-                      placeholder="4242 4242 4242 4242"
-                      className="w-full rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] px-3.5 py-2.5 font-mono text-sm text-[#2B241E]"
-                    />
-                    <div className="grid grid-cols-2 gap-3">
-                      <input
-                        aria-label="Expiry date"
-                        required
-                        inputMode="numeric"
-                        value={expiry}
-                        onChange={(e) => setExpiry(formatExpiryInput(e.target.value))}
-                        placeholder="MM/YY"
-                        className="w-full rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] px-3.5 py-2.5 font-mono text-sm text-[#2B241E]"
-                      />
-                      <input
-                        aria-label="CVC security code"
-                        required
-                        inputMode="numeric"
-                        maxLength={4}
-                        value={cvc}
-                        onChange={(e) => setCvc(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                        placeholder="CVV"
-                        className="w-full rounded-xl border border-[#DDD3C4] bg-[#FCF9F4] px-3.5 py-2.5 font-mono text-sm text-[#2B241E]"
-                      />
-                    </div>
-                    {!gateway.stripeConfigured && (
-                      <p className="text-[11px] leading-relaxed text-[#86786A]">
-                        Test mode is active — no real card is charged. Try 4242 4242 4242 4242 to test the flow.
-                      </p>
-                    )}
-                  </div>
-                )}
-
-                {paymentMethod === 'cod' && (
-                  <p className="mt-3 text-xs leading-relaxed text-[#65594E]">
-                    Pay cash or UPI after inspecting the item in person at your agreed campus meetup spot.
-                  </p>
+                <p className="mt-2.5 text-xs leading-relaxed text-[#65594E]">
+                  Pay in person after inspecting the item at your agreed campus meetup spot.
+                </p>
+                {items.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const first = items[0];
+                      if (!first) return;
+                      resetAndClose();
+                      void onContactOrderSeller({
+                        listingId: first.productId,
+                        title: first.title,
+                        price: first.price,
+                        imageKey: first.imageKey,
+                        sellerId: first.sellerId,
+                        sellerName: first.sellerName,
+                      });
+                    }}
+                    className="btn-ghost-kinetic mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-[#2F4A3A]/35 bg-[#FCF9F4] px-3.5 py-2.5 text-xs font-semibold text-[#2F4A3A] hover:border-[#2F4A3A] hover:bg-[#E9EFEA]"
+                  >
+                    <MessageSquare className="h-3.5 w-3.5" />
+                    <span>Contact seller</span>
+                  </button>
                 )}
               </div>
 
@@ -689,11 +591,7 @@ export function CartDrawer({
                 <div className="flex justify-between">
                   <dt className="text-[#65594E]">Status</dt>
                   <dd className="text-xs font-semibold text-[#2B5B3F]">
-                    {receipt.paymentStatus === 'verified_stripe'
-                      ? 'Paid via Stripe'
-                      : receipt.paymentStatus === 'verified_test'
-                      ? 'Confirmed (Test Mode)'
-                      : 'Pay at meetup'}
+                    Pay at meetup
                   </dd>
                 </div>
                 <div className="flex justify-between border-t border-[#ECE4D7] pt-2 font-semibold">
@@ -791,9 +689,7 @@ export function CartDrawer({
                 >
                   {submitting
                     ? 'Processing...'
-                    : paymentMethod === 'cod'
-                    ? `Place order · ${formatPrice(total)}`
-                    : `Pay ${formatPrice(total)}`}
+                    : `Place order · ${formatPrice(total)}`}
                 </button>
               </div>
             )}

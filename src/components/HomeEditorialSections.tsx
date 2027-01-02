@@ -67,9 +67,8 @@ export function CampusMeetupBanner({
                 Flexible Student Checkout
               </p>
               <p className="mt-2.5 text-sm leading-relaxed text-[#D8D3C8]">
-                Pay via <strong className="font-semibold text-[#FCF9F4]">UPI</strong>,{' '}
-                <strong className="font-semibold text-[#FCF9F4]">Card</strong>, or{' '}
-                <strong className="font-semibold text-[#FCF9F4]">Pay at Meetup</strong> after inspecting the item in person.
+                Choose <strong className="font-semibold text-[#FCF9F4]">Pay at Meetup</strong> or{' '}
+                <strong className="font-semibold text-[#FCF9F4]">Contact seller</strong> to inspect the item in person before paying.
               </p>
             </div>
           </div>
@@ -93,8 +92,8 @@ const PROCESS_STEPS = [
   },
   {
     number: '03',
-    title: 'Reserve or pay',
-    summary: 'Use UPI, card, or Pay at Meetup.',
+    title: 'Reserve & coordinate',
+    summary: 'Choose Pay at Meetup or contact the seller.',
   },
   {
     number: '04',
@@ -168,7 +167,7 @@ const FAQ_ITEMS = [
   },
   {
     q: 'How can I pay for an item on CampusRelay?',
-    a: 'You can check out using UPI, Card (Stripe or test verification), or choose Pay at Meetup to pay in cash or UPI after inspecting the item in person on campus.',
+    a: 'Choose Pay at Meetup to pay in person after inspecting the item on campus, or contact the seller directly in chat to agree on handover details.',
   },
   {
     q: 'Can I negotiate the price before buying?',
