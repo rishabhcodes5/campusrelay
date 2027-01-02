@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Check, ImagePlus, Lock, MapPin, Star, Upload, X } from 'lucide-react';
+import { Check, ImagePlus, Lock, Star, Upload, X } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType, parseFirestoreUserMessage } from '../lib/firebase';
@@ -674,11 +674,6 @@ export function SellListingView({
                 </p>
                 <div className="mt-1 flex items-center gap-1.5 text-xs text-[#86786A]">
                   <span>{user.displayName || 'You'}</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="inline-flex items-center gap-1">
-                    <MapPin className="h-3 w-3 text-[#8C6A43]" />
-                    {campusLocation}
-                  </span>
                 </div>
                 <div className="mt-3.5 flex items-baseline justify-between border-t border-[#ECE4D7] pt-3">
                   <div className="flex items-baseline gap-2">

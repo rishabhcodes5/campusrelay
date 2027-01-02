@@ -1,6 +1,6 @@
 
 import { useEffect } from 'react';
-import { Eye, Heart, Lock, MapPin, MessageSquare, ShieldCheck, X } from 'lucide-react';
+import { Eye, Heart, Lock, MessageSquare, ShieldCheck, X } from 'lucide-react';
 import { ProductMedia } from './ProductMedia';
 import { RippleButton, TiltStage } from './MotionPrimitives';
 import { DETAIL_LABELS } from '../data/categoryQuestions';
@@ -140,10 +140,6 @@ export function QuickViewModal({
             <div className="flex items-center gap-2">
               <ShieldCheck className="h-3.5 w-3.5 text-[#2F4A3A]" />
               <span>Listed by {item.sellerName}</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <MapPin className="h-3.5 w-3.5 text-[#8C6A43]" />
-              <span>Pickup: {item.campusLocation}</span>
             </div>
             <div className="flex items-center gap-2 text-[#86786A]">
               <Lock className="h-3 w-3" />

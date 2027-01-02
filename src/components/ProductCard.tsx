@@ -1,5 +1,5 @@
 
-import { Eye, Heart, MapPin, MessageSquare } from 'lucide-react';
+import { Eye, Heart, MessageSquare } from 'lucide-react';
 import { ProductMedia } from './ProductMedia';
 import { RippleButton, TiltStage } from './MotionPrimitives';
 import { CATEGORY_LABELS, formatPrice } from '../types/marketplace';
@@ -140,14 +140,9 @@ export function ProductCard({
             {item.title}
           </button>
 
-          {/* Seller & Meetup Spot */}
-          <div className="mt-1 flex items-center gap-1 truncate text-[11px] text-[#86786A] sm:mt-1.5 sm:gap-1.5 sm:text-xs">
+          {/* Seller */}
+          <div className="mt-1 flex items-center gap-1 truncate text-[11px] text-[#86786A] sm:mt-1.5 sm:text-xs">
             <span className="truncate">{item.sellerName}</span>
-            <span aria-hidden="true" className="hidden sm:inline">·</span>
-            <span className="hidden items-center gap-1 truncate sm:inline-flex">
-              <MapPin className="h-3 w-3 shrink-0 text-[#8C6A43]" />
-              <span className="truncate">{item.campusLocation}</span>
-            </span>
           </div>
 
           {/* Pricing + Action Footer */}
